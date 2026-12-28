@@ -5143,6 +5143,26 @@ fn lifecycle_pending_deploy_preserves_cloud_binding_as_unknown() {
 }
 
 #[test]
+fn destroy_before_trustee_deploy_does_not_require_membership() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut cli = test_cli();
+    cli.state_dir = temp.path().into();
+    let mut state = local_state("codex", vec![], vec![]);
+    state.phase = "built".into();
+    state.attestation_mode = "trustee".into();
+    state.deploy.public_ip = None;
+    state.deploy.private_ip = None;
+    write_state(temp.path(), &state);
+    cmd_destroy(
+        &cli,
+        &DestroyArgs {
+            service: "codex".into(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
 fn lifecycle_destroy_published_builder_is_noop() {
     let temp = tempfile::tempdir().unwrap();
     let mut cli = test_cli();

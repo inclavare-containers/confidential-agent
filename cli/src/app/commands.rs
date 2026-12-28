@@ -2512,6 +2512,25 @@ pub(super) fn cmd_destroy(cli: &Cli, args: &DestroyArgs) -> Result<()> {
         println!("service '{}' is already deleted", args.service);
         return Ok(());
     }
+    // A build records the requested mode before deployment. Only actual
+    // Trustee membership (including staged boot resources) needs revocation.
+    let build_only = existing_state.as_ref().is_some_and(build_has_no_deployment);
+    if build_only || (existing_state.is_none() && !paths.manifest.try_exists()?) {
+        if trustee::is_managed_service(&cli.state_dir, &args.service)? {
+            trustee::revoke_service(&cli.state_dir, &args.service)?;
+            trustee::cleanup_revoked_service(&cli.state_dir, &args.service)?;
+        }
+        let suffix = if build_only {
+            "; image publications retained"
+        } else {
+            ""
+        };
+        println!(
+            "service '{}' has no recorded infrastructure{suffix}",
+            args.service
+        );
+        return Ok(());
+    }
     // The AppSpec is mutable and may have been moved after deployment.
     // Trustee membership is authoritative when present; the immutable mode
     // snapshot prevents a lost Trustee state file from becoming an unsafe
@@ -2523,29 +2542,6 @@ pub(super) fn cmd_destroy(cli: &Cli, args: &DestroyArgs) -> Result<()> {
             .as_ref()
             .map(|state| state.attestation_mode.as_str()),
     )?;
-    // Trustee may stage boot resources before configuration preparation creates
-    // a manifest. Infrastructure always starts after local state is recorded.
-    if existing_state.is_none() && !paths.manifest.try_exists()? {
-        if trustee_mode {
-            trustee::revoke_service(&cli.state_dir, &args.service)?;
-            trustee::cleanup_revoked_service(&cli.state_dir, &args.service)?;
-        }
-        println!("service '{}' has no recorded infrastructure", args.service);
-        return Ok(());
-    }
-    if let Some(state) = existing_state.as_ref() {
-        if build_has_no_deployment(state) {
-            if trustee_mode {
-                trustee::revoke_service(&cli.state_dir, &args.service)?;
-                trustee::cleanup_revoked_service(&cli.state_dir, &args.service)?;
-            }
-            println!(
-                "service '{}' has no recorded infrastructure; image publications retained",
-                args.service
-            );
-            return Ok(());
-        }
-    }
     let manifest = read_build_manifest(&paths.manifest)?;
     let mut shelter_args = vec![
         OsString::from("--work-dir"),
