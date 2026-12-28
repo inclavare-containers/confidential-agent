@@ -89,6 +89,17 @@ impl Default for EncryptionMode {
     }
 }
 
+/// Additional drivers and programs installed in the guest for early boot.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildInitrdSpec {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prepare: Vec<String>,
+    pub binaries: Vec<PathBuf>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildSpec {
@@ -98,6 +109,8 @@ pub struct BuildSpec {
     pub runtime_contract: Option<PathBuf>,
     #[serde(default)]
     pub kernel_cmdline_append: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initrd: Option<BuildInitrdSpec>,
     #[serde(default)]
     pub resize: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -621,6 +634,7 @@ impl AgentSpec {
                 || self.build.qcow2_compression.is_some()
                 || self.build.runtime_contract.is_some()
                 || self.build.kernel_cmdline_append.is_some()
+                || self.build.initrd.is_some()
                 || self.build.cleanup != BuildCleanupSpec::default()
                 || self.build.variants.debug.is_some()
             {

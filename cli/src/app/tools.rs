@@ -29,6 +29,16 @@ pub(super) fn native_tool_command(tools_dir: &Path, spec: NativeToolSpec) -> Res
     if let Some(workdir) = spec.workdir {
         command.current_dir(workdir);
     }
+    // NVAT defaults to the Debian trust bundle path. RHEL and Alinux use this one.
+    if spec.tool == "attestation-challenge-client"
+        && std::env::var_os("TRUSTEE_NVIDIA_TLS_CA_CERT").is_none()
+        && Path::new("/etc/pki/tls/certs/ca-bundle.crt").is_file()
+    {
+        command.env(
+            "TRUSTEE_NVIDIA_TLS_CA_CERT",
+            "/etc/pki/tls/certs/ca-bundle.crt",
+        );
+    }
     if spec.tool == "cosign" {
         command.env(
             "COSIGN_PASSWORD",

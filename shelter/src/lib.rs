@@ -67,6 +67,11 @@ pub fn render_build_config(spec: &AgentSpec, assets: &GuestAssets) -> Result<Str
         .chain(build.scripts.iter())
         .map(|path| serde_json::json!({"source":path, "stage":"post-install"}))
         .collect();
+    let mut initrd = build.initrd.clone().unwrap_or_default();
+    initrd.binaries.extend([
+        PathBuf::from("/usr/local/bin/confidential-agentd"),
+        PathBuf::from("/usr/bin/confidential-data-hub"),
+    ]);
     let mut artifact = serde_json::json!({
         "distribution":{"id":"alinux","release":"3"},
         "image": image,
@@ -77,10 +82,9 @@ pub fn render_build_config(spec: &AgentSpec, assets: &GuestAssets) -> Result<Str
         "services":{"enable":services},
         "capabilities":{"network":true},
         "security":ShelterSecurity::challenge_defaults(assets, spec),
-        "initrd":{"network":true,"binaries":[
-            "/usr/local/bin/confidential-agentd", "/usr/bin/confidential-data-hub"
-        ]}
+        "initrd":initrd
     });
+    artifact["initrd"]["network"] = true.into();
     if build.cleanup.remove_static_libs == Some(false) {
         artifact["cleanup"] = serde_json::json!({"keep":["static_libs"]});
     }

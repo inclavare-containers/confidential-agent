@@ -28,7 +28,13 @@
 | 密钥管理   | 模型解密密钥与运行时配置仅在远程证明通过后注入，challenge 模式确保密钥不下发到未证明实例。     |
 | 通信链路   | 采用基于HPKE的端到端信封加密协议，远程证明验证实例身份后才建立通道，推理流量全程加密传输。                |
 
-当前 challenge/Trustee 证明链校验 TDX 来宾和 UKI 度量。GPU CC 由启动脚本配置，debug 验收检查其运行状态；当前取密钥策略未绑定独立的 GPU 远程证明结果。
+### GPU 证明与部署机依赖
+
+GPU 模板在根盘解锁前加载驱动和 NVML，并用 `nvidia-smi -pm 1` 保持设备可用，直到来宾内的持久化服务接管。Guest Components 1.8.1 将发现的 GPU 报告绑定到 TDX 证明。Trustee 1.11.4 在校验 TDX、启动度量和所附 GPU 报告后才允许取密钥。调试版还会在模型推理时检查 GPU 机密计算状态。
+
+默认使用 NVIDIA 的本地验证器。运行 challenge 的部署机或提供验证的 Trustee 主机需要安装 [NVAT 2.x](https://developer.nvidia.com/nvat-downloads) 的 `nvattest` 和 `libnvat`，并能访问 NVIDIA RIM 和 OCSP 服务。CPU 镜像无需安装这两个软件包。
+
+阿里云 Linux 3 x86_64 的 vLLM 一键部署会从 NVIDIA 下载并校验 NVAT 2.1.0 安装包。使用 `--skip-deps`、单独安装的 CLI 或部署 ZIP 时，请在验证端自行安装 NVAT。非默认安装路径可用 `TRUSTEE_NVIDIA_LOCAL_VERIFIER_PATH` 指向 `nvattest` 的绝对路径。外部 Trustee 在 RHEL 系统上可设置 `TRUSTEE_NVIDIA_TLS_CA_CERT=/etc/pki/tls/certs/ca-bundle.crt`。cagent 在阿里云 Linux 上会为本地 challenge 客户端设置该证书路径。
 
 ### 部署架构
 

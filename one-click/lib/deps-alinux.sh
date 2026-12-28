@@ -81,6 +81,21 @@ needs_local_image_build() {
   esac
 }
 
+# Trustee uses NVIDIA's local verifier for GPU evidence. Install the two
+# runtime RPMs without registering the vendor's package repository.
+install_nvat() (
+  set -euo pipefail
+  local pm="$1" work
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  curl -fsSL --retry 2 -o nvat.rpm \
+    https://developer.download.nvidia.com/compute/nvat/2.1.0/local_installers/nvat-local-repo-rhel8-2.1.0-1.0-1.x86_64.rpm
+  echo '88b6098472fdbeda6688ec7d52c69c9c6749b06dcfb5ee51f3fef3aad9e5802f  nvat.rpm' | sha256sum -c -
+  rpm2cpio nvat.rpm | cpio -id --quiet
+  "$pm" install -y ./var/nvat-local-repo-rhel8-2.1.0/{libnvat-[0-9]*,nvattest-*}.rpm
+)
+
 install_os_dependencies() {
   if [[ "${CA_DEPLOY_ONLY:-0}" == 1 ]]; then return; fi
   if [[ "${CA_SKIP_DEPS:-0}" == "1" ]]; then
@@ -121,7 +136,17 @@ install_os_dependencies() {
   if [[ "$CA_HOST_CLIENT" == codex ]]; then
     common_packages+=(procps-ng)
   fi
+  local nvat=0
+  if [[ "${CA_ONE_CLICK_TARGET:-openclaw}" == *vllm* &&
+        "${TRUSTEE_NVIDIA_VERIFIER_MODE:-rim}" =~ ^(rim|local)$ &&
+        ! -x "${TRUSTEE_NVIDIA_LOCAL_VERIFIER_PATH:-/usr/bin/nvattest}" ]]; then
+    common_packages+=(rpm cpio)
+    nvat=1
+  fi
   install_packages_best_effort "$pm" "${common_packages[@]}"
+  if (( nvat )); then
+    install_nvat "$pm"
+  fi
 
   if [[ -n "$CA_HOST_CLIENT" ]]; then
     if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then

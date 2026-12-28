@@ -149,9 +149,12 @@ build:
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `image_name` | string | — | **必填**（本地构建时）。只允许 `[A-Za-z0-9_-]` |
-| `resize` | string | — | 例如 `30G`，对应 Shelter `output.disk_size` |
+| `resize` | string | — | 例如 `30G`，对应 Shelter `artifact.image.disk_size` |
 | `qcow2_compression` | string | — | 目前只支持 `zlib` |
-| `kernel_cmdline_append` | string | — | 追加到 UKI 内核命令行（对应 `security.disk.cryptpilot.uki_append_cmdline`） |
+| `kernel_cmdline_append` | string | — | 追加到 UKI 内核命令行（对应 `artifact.security.disk.uki_append_cmdline`） |
+| `initrd.modules` | string[] | [] | 取密钥前需要加载的来宾驱动模块，例如 GPU 镜像的 NVIDIA 驱动 |
+| `initrd.prepare` | string[] | [] | 启动证明服务前执行的命令及参数。第一项指定来宾中的可执行文件绝对路径，Shelter 会自动将它装入 initrd |
+| `initrd.binaries` | string[] | [] | 取密钥前需要的额外程序或动态库，使用来宾内绝对路径。Shelter 从安装完成的根文件系统中提取文件及其依赖 |
 | `runtime_contract` | path | — | 镜像运行时契约（`confidential-agent/image-runtime/v1`）：声明协议能力、根文件系统完整性、可写层加密、最小磁盘、`app_services` 等。构建时记录，`image export` 时随发布描述一起认证，部署端部署前由 CA 校验。示例见 [`examples/allinone/runtime-contract.json`](../../examples/allinone/runtime-contract.json) |
 | `repos` | `[object]` | `[]` | 额外 RPM 源。每项含唯一的 `name`、HTTPS `baseurl` 和 HTTPS `gpgkey`，保持签名校验 |
 | `packages` | `[string]` | `[]` | 通过 Shelter 安装的系统包，使用 AliLinux/RHEL 包名，尽量精简 |

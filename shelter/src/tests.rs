@@ -535,6 +535,10 @@ service:
   connect: [18789]
 build:
   image_name: openclaw-vllm
+  initrd:
+    modules: [ecdh_generic, ecdsa_generic, nvidia]
+    prepare: [/usr/bin/nvidia-smi, -pm, '1']
+    binaries: [/usr/bin/nvidia-modprobe, /usr/lib64/libnvidia-ml.so.1]
   kernel_cmdline_append: swiotlb=4194304,any
   variants:
     debug:
@@ -557,6 +561,14 @@ resources: {}
     let rendered = render_build_config(&spec, &assets()).unwrap();
 
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
+    let initrd = &config["artifact"]["initrd"];
+    assert_eq!(initrd["modules"][2], "nvidia");
+    assert_eq!(initrd["prepare"][0], "/usr/bin/nvidia-smi");
+    assert!(initrd["binaries"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .any(|path| path == "/usr/lib64/libnvidia-ml.so.1"));
     assert_eq!(
         config["artifact"]["security"]["disk"]["uki_append_cmdline"],
         "console=tty0 console=ttyS0,115200n8 swiotlb=4194304,any"
