@@ -528,9 +528,9 @@ matrix_generate_real_cloud_fixture() {
 }
 
 matrix_run_real_cloud_publish_flow() {
-  MATRIX_REAL_REGION="${E2E_REGION:-cn-hongkong}"
-  MATRIX_REAL_ZONE_ID="${E2E_ZONE_ID:-$(default_tdx_zone_id "$MATRIX_REAL_REGION")}"
-  MATRIX_REAL_INSTANCE_TYPE="${E2E_INSTANCE_TYPE:-$(default_tdx_instance_type "$MATRIX_REAL_REGION")}"
+  MATRIX_REAL_REGION="$REGION"
+  MATRIX_REAL_ZONE_ID="$ZONE_ID"
+  MATRIX_REAL_INSTANCE_TYPE="$DEFAULT_INSTANCE_TYPE"
   MATRIX_REAL_WORK_DIR="$WORK_DIR/real-cloud"
   MATRIX_REAL_STATE_DIR="$MATRIX_REAL_WORK_DIR/state"
   MATRIX_REAL_CASE_DIR="$MATRIX_REAL_WORK_DIR/rendered"
