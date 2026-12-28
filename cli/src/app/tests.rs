@@ -497,9 +497,24 @@ fn image_list_marks_current_build_and_local_image_presence() {
     )
     .unwrap();
 
+    let debug = shelter_build_result_path(&paths.shelter_work_dir, "debug-previous");
+    fs::create_dir_all(debug.parent().unwrap()).unwrap();
+    let disk = paths
+        .shelter_work_dir
+        .join("images/debug-previous/disk.qcow2");
+    fs::create_dir_all(disk.parent().unwrap()).unwrap();
+    fs::write(&disk, "debug").unwrap();
+    write_json_atomic(
+        &debug,
+        &serde_json::json!({"tag":"debug-previous","image_path":disk}),
+    )
+    .unwrap();
+
     let entries = collect_image_entries(temp.path()).unwrap();
 
-    assert_eq!(entries.len(), 1);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].image_path, disk);
+    assert!(!entries[1].current);
     assert_eq!(entries[0].service_id, "openclaw");
     assert_eq!(entries[0].phase.as_deref(), Some("built"));
     assert!(entries[0].current);
@@ -1160,7 +1175,7 @@ fn write_fake_prepare_tools(temp: &Path) -> PathBuf {
     set_mode(&agentd, 0o755).unwrap();
     let bin_dir = temp.join("bin");
     fs::create_dir_all(&bin_dir).unwrap();
-    for tool in ["attestation-challenge-client", "cosign"] {
+    for tool in ["attestation-challenge-client", "cosign", "tng"] {
         write_script(&bin_dir.join(tool), "#!/bin/sh\nexit 0\n");
     }
     bin_dir

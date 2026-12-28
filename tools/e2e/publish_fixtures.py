@@ -103,7 +103,8 @@ def verify_resumable_build(case, service, spec, variants):
         selected = manifest.get("variants", {}).get(variant)
         if not selected:
             raise RuntimeError("publisher resume is missing a completed build variant: " + variant)
-        artifact = Path(selected["build_result"]).with_name("artifact-manifest.json").resolve()
+        result = json.loads(Path(selected["build_result"]).read_text())
+        artifact = Path(result["image_path"]).with_name("artifact-manifest.json").resolve()
         if not artifact.is_relative_to(case.state.resolve()) or not artifact.is_file():
             raise RuntimeError("publisher resume artifact is missing or outside its owned state")
         artifacts.append((variant, artifact))

@@ -1453,15 +1453,15 @@ pub(super) fn collect_image_entries(state_dir: &Path) -> Result<Vec<ImageListEnt
             current.insert(state.build.build_id.clone());
         }
         let mut builds = BTreeMap::<String, (PathBuf, PathBuf)>::new();
-        let image_root = paths.shelter_work_dir.join("images");
-        if image_root.exists() {
-            for image in fs::read_dir(&image_root)? {
-                let image = image?;
-                if !image.path().is_dir() {
+        let records = paths.shelter_work_dir.join("publications");
+        if records.exists() {
+            for record in fs::read_dir(records)? {
+                let record = record?;
+                if !record.file_type()?.is_dir() {
                     continue;
                 }
-                let id = image.file_name().to_string_lossy().to_string();
-                let result = image.path().join("build-result.json");
+                let id = record.file_name().to_string_lossy().to_string();
+                let result = record.path().join("build-result.json");
                 if !result.exists() {
                     continue;
                 }

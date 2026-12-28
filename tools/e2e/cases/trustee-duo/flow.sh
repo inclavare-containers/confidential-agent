@@ -371,7 +371,7 @@ reboot_openclaw_without_cli_sync() {
   sentinel="$(openssl rand -hex 24)"
   wait_for_ssh "$public_ip" "$key" 300
   before_boot="$(ssh_guest "$key" "$public_ip" 'cat /proc/sys/kernel/random/boot_id')"
-  expected_digest="$(sha256sum /usr/libexec/shelter/cryptpilot-fde-guest | awk '{print $1}')"
+  expected_digest="$(sha256sum "${SHELTER_LIBEXEC_DIR:-/usr/libexec/shelter}/cryptpilot-fde-guest" | awk '{print $1}')"
   guest_digest="$(ssh_guest "$key" "$public_ip" "sha256sum /usr/bin/cryptpilot-fde" | awk '{print $1}')"
   [[ "$guest_digest" == "$expected_digest" ]] || { echo "guest Cryptpilot differs from fde-guest" >&2; return 1; }
   ssh_guest "$key" "$public_ip" "install -d -m 0700 /var/lib/ca-e2e; printf '%s' '$sentinel' > /var/lib/ca-e2e/reboot-sentinel; sync"

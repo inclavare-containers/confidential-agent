@@ -49,7 +49,10 @@ class PublisherResumeTest(unittest.TestCase):
             directory = self.directory / variant
             directory.mkdir()
             (directory / 'artifact-manifest.json').write_text('{}')
-            self.manifest['variants'][variant] = {'build_result': str(directory / 'build-result.json')}
+            result = self.directory / 'publications' / variant / 'build-result.json'
+            result.parent.mkdir(parents=True)
+            result.write_text(json.dumps({'image_path': str(directory / 'disk.qcow2')}))
+            self.manifest['variants'][variant] = {'build_result': str(result)}
         self.case = SimpleNamespace(state=root / 'state', work=root, checks={},
                                     local_state=lambda service: json.loads((self.directory / 'state.json').read_text()))
         self.save()
@@ -87,7 +90,8 @@ class PublisherResumeTest(unittest.TestCase):
                 self.verify()
             run.assert_not_called()
         self.manifest['variants'] = original
-        self.manifest['variants']['debug']['build_result'] = str(self.case.work / 'build-result.json')
+        result = Path(self.manifest['variants']['debug']['build_result'])
+        result.write_text(json.dumps({'image_path': str(self.case.work / 'disk.qcow2')}))
         (self.case.work / 'artifact-manifest.json').write_text('{}')
         self.save()
         with patch.object(publish_fixtures, 'run') as run:

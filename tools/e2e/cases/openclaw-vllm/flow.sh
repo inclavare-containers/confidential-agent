@@ -227,7 +227,7 @@ run_case() {
     local key="${ssh_lines[1]}"
     wait_for_ssh "$host" "$key"
     local expected_guest_digest actual_guest_digest
-    expected_guest_digest="$(sha256sum /usr/libexec/shelter/cryptpilot-fde-guest | awk '{print $1}')"
+    expected_guest_digest="$(sha256sum "${SHELTER_LIBEXEC_DIR:-/usr/libexec/shelter}/cryptpilot-fde-guest" | awk '{print $1}')"
     actual_guest_digest="$(ssh_guest "$key" "$host" 'sha256sum /usr/bin/cryptpilot-fde' | awk '{print $1}')"
     [[ "$actual_guest_digest" == "$expected_guest_digest" ]] || { echo "GPU guest Cryptpilot differs from fde-guest" >&2; return 1; }
     record "- GPU guest Cryptpilot matches fde-guest ($actual_guest_digest)."

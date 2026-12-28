@@ -156,9 +156,10 @@ def service_state(root: Path, service_id: str, phase: str, public_ip="", image_p
             linked_image.hardlink_to(image_path)
     source_sha = hashlib.sha256(image_path.read_bytes()).hexdigest() if image_path.exists() else "0" * 64
     build_id = f"{service_id}-agent-release"
-    build_result = image_dir / "build-result.json"
+    build_result = service_dir / "shelter" / "publications" / build_id / "build-result.json"
+    build_result.parent.mkdir(parents=True, exist_ok=True)
     build_result.write_text(json.dumps({
-        "id": build_id,
+        "tag": build_id,
         "image_path": str(image_path),
         "reference_value": None,
         "rekor_value": None,
