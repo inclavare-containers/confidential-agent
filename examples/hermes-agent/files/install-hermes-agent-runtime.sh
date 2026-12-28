@@ -492,8 +492,10 @@ from pm.environments import committed_venv, store_root
 venv = committed_venv(repo)
 assert venv is not None and (venv / 'pyvenv.cfg').is_file(), 'Hermes dependencies are not committed'
 store = store_root(repo)
-stamp = repo / 'install-stamp.json'
-metadata = json.loads(stamp.read_text())
+# Source installation can defer its stamp until optional plugin updates
+# finish. Capture the checked-out revision before packaging removes .git.
+from hermes_cli.source_stamp import write_source_stamp
+metadata = write_source_stamp(repo)
 metadata.update(updateMechanism='external', runtimeDir=str(store))
 if prebuilt:
     from pm import installed_package
@@ -502,7 +504,7 @@ if prebuilt:
     python = installed_package('python').binary.resolve()
     stage_pm_runtime(payload, python, repo, offline=True, cache=home / 'cache/uv')
     metadata['distribution'] = 'confidential-agent'
-stamp.write_text(json.dumps(metadata, indent=2) + '\n')
+(repo / 'install-stamp.json').write_text(json.dumps(metadata, indent=2) + '\n')
 manifest = {'repo': str(repo.relative_to(payload)), 'venv': str(venv.relative_to(payload)),
             'store': str(store.relative_to(payload)),
             'runtime': {'commands': {'hermes': str((repo / '.hermes/bin/hermes').relative_to(payload))}}}
