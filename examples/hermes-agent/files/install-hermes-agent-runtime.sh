@@ -482,8 +482,8 @@ seal_hermes_runtime() {
     hermes_bin="$(hermes_entrypoint)"
     runtime_python="$("$hermes_bin" --print-runtime-command | python3.11 -c 'import json,sys; print(json.load(sys.stdin)[0])')"
     "$runtime_python" - "$HERMES_INSTALL_DIR" "$HERMES_PAYLOAD_DIR" "$HERMES_INSTALL_HOME" \
-        "${HERMES_PREBUILT_RELEASE:-0}" <<'PY'
-import json,sys
+        "${HERMES_PREBUILT_RELEASE:-0}" "$(ca_software_version hermes)" "$(ca_software_version hermes_release)" <<'PY'
+import json,os,subprocess,sys
 from pathlib import Path
 repo,payload,home = (Path(value).resolve() for value in sys.argv[1:4])
 prebuilt = sys.argv[4] == '1'
@@ -492,19 +492,23 @@ from pm.environments import committed_venv, store_root
 venv = committed_venv(repo)
 assert venv is not None and (venv / 'pyvenv.cfg').is_file(), 'Hermes dependencies are not committed'
 store = store_root(repo)
-# Source installation can defer its stamp until optional plugin updates
-# finish. Capture the checked-out revision before packaging removes .git.
-from hermes_cli.source_stamp import write_source_stamp
-metadata = write_source_stamp(repo)
-metadata.update(updateMechanism='external', runtimeDir=str(store))
+# Package from the actual checkout. Hermes' interactive source stamp can
+# be absent after an incomplete history fetch or a timed-out Git probe.
+from scripts.write_install_stamp import write_stamp
+commit, timestamp = subprocess.check_output(
+    ['git', '-C', str(repo), 'log', '-1', '--format=%H %ct', 'HEAD'], text=True
+).split()
+release = sys.argv[6].removeprefix('v') if commit == sys.argv[5] else None
+write_stamp(repo / 'install-stamp.json', source='git', commit=commit,
+            commit_date=int(timestamp), base_version=release,
+            distance=0 if release else None, update_mechanism='external',
+            distribution='confidential-agent', runtime_dir=os.path.relpath(store, repo))
 if prebuilt:
     from pm import installed_package
     from scripts.bundles.native import stage_pm_runtime
 
     python = installed_package('python').binary.resolve()
     stage_pm_runtime(payload, python, repo, offline=True, cache=home / 'cache/uv')
-    metadata['distribution'] = 'confidential-agent'
-(repo / 'install-stamp.json').write_text(json.dumps(metadata, indent=2) + '\n')
 manifest = {'repo': str(repo.relative_to(payload)), 'venv': str(venv.relative_to(payload)),
             'store': str(store.relative_to(payload)),
             'runtime': {'commands': {'hermes': str((repo / '.hermes/bin/hermes').relative_to(payload))}}}
