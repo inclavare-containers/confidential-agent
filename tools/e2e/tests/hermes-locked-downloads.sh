@@ -40,8 +40,8 @@ records=json.loads((work/'payload/locked-downloads.json').read_text())
 assert records['uv.lock']['source_sha256']==hashlib.sha256((work/'original.lock').read_bytes()).hexdigest()
 assert all(record['mirrored_artifacts']==1 for record in records.values())
 PY
-# Verify the official manifest drives all stages, with adaptation between
-# repository checkout and dependency installation.
+# The verified repository is already present. Retain the upstream order
+# for the remaining stages and adapt downloads before installing dependencies.
 cat > "$work/installer" <<'INSTALLER'
 #!/bin/bash
 if [[ "$1" == --manifest ]]; then
@@ -55,6 +55,6 @@ export HERMES_TEST_STAGES="$work/stages"
 prepare_hermes_locked_downloads() { printf 'transport\n' >> "$HERMES_TEST_STAGES"; }
 prepare_hermes_binary_downloads() { printf 'binary-transport\n' >> "$HERMES_TEST_STAGES"; }
 run_hermes_installer_stages "$work/installer" --non-interactive
-printf 'repository\ntransport\nbinary-transport\nvenv\npython-deps\ncomplete\n' > "$work/expected-stages"
+printf 'transport\nbinary-transport\nvenv\npython-deps\ncomplete\n' > "$work/expected-stages"
 cmp "$work/expected-stages" "$work/stages"
 printf '%s\n' 'Hermes frozen artifact transport preserves pins, hashes and installer stages: PASS'

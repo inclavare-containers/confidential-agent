@@ -79,8 +79,8 @@ total timeout, allowing the upstream hash-verified artifact mirror to handle
 unavailable GitHub downloads. Override these with
 `HERMES_DOWNLOAD_CONNECT_TIMEOUT_SEC` and `HERMES_DOWNLOAD_TIMEOUT_SEC`.
 
-The build uses every stage declared by the official installer. After repository
-checkout, it maps frozen PyPI artifact URLs to
+The build checks out the selected revision once and runs the remaining stages
+in the official installer manifest in order. It maps frozen PyPI artifact URLs to
 `https://mirrors.aliyun.com/pypi/packages/`; package versions, SHA-256 hashes,
 registry identity and dependency markers stay unchanged. Set
 `HERMES_PYPI_ARTIFACT_MIRROR` to another HTTPS artifact prefix, or to an empty

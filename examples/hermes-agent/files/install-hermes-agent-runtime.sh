@@ -402,10 +402,10 @@ assert names.index("repository") < names.index("python-deps")
 assert all(name.replace("-", "").isalnum() for name in names)
 print("\n".join(names))
 ')"
-    # Use the official stage protocol to select download transport after its
-    # repository checkout, then execute every declared installation stage.
+    # clone_hermes_source and pin_hermes_commit have already checked out
+    # this installer and its tree. The upstream repository stage would fetch
+    # and materialize the moving branch before returning to the same commit.
     while IFS= read -r stage; do
-        run_official_installer_with_github_proxy "$installer" "$@" --stage "$stage"
         if [[ "$stage" == repository ]]; then
             prepare_hermes_locked_downloads
             prepare_hermes_binary_downloads
@@ -413,6 +413,8 @@ print("\n".join(names))
             if [[ "${HERMES_PREBUILT_RELEASE:-0}" == 1 ]]; then
                 prepare_hermes_shared_ffmpeg
             fi
+        else
+            run_official_installer_with_github_proxy "$installer" "$@" --stage "$stage"
         fi
     done <<< "$stages"
 }
