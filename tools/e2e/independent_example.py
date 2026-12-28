@@ -17,9 +17,7 @@ def stage(example, target):
     spec = target / (example + ".yaml")
     contents = spec.read_text().replace("../cli-agents/files/", str(ROOT / "examples/cli-agents/files") + "/")
     # The guest probes for these cases connect using the debug SSH key.
-    # Keep the stock release variant for the API-only OpenClaw run.
-    if example in ("codex", "hermes-agent") or (
-            example == "openclaw" and env.get("E2E_OPENCLAW_DISABLE_PEP") != "1"):
+    if example in ("codex", "hermes-agent", "openclaw"):
         contents = re.sub(r"(?m)^  variants:\n(?:    .*\n)+",
                           "  variants:\n    release: {enabled: false}\n    debug: {enabled: true}\n",
                           contents)

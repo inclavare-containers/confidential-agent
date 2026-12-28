@@ -44,13 +44,12 @@ assert_openclaw_example() {
     "$ROOT_DIR/examples/openclaw/install-openclaw.sh" \
     OPENCLAW_VERSION OPENCLAW_NODE_VERSION NPM_REGISTRY CA_DISABLE_PEP
 
+  grep -Fq "image_variant: debug" "$spec"
   if [[ "${E2E_OPENCLAW_DISABLE_PEP:-0}" == "1" ]]; then
-    grep -Fq "image_variant: release" "$spec"
     ! grep -Fq "target: /usr/local/bin/cai-pep" "$spec"
     ! grep -Fq "patch-openclaw-cai-pep.js" "$spec"
     ! grep -Fq "cai-pep-default-policy.json" "$spec"
   else
-    grep -Fq "image_variant: debug" "$spec"
     grep -Fq "target: /usr/local/bin/cai-pep" "$spec"
     grep -Fq "target: /root/.openclaw/skills/tdx-remote-attestation/SKILL.md" "$spec"
     grep -Fq "source: ./files/cai-pep-plugin" "$spec"
