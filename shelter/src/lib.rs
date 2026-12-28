@@ -114,11 +114,11 @@ fn shelter_packages(spec: &AgentSpec) -> Vec<String> {
     let mut packages = spec.build.packages.clone();
     // A single-node image can later be published and consumed as an OHTTP
     // replica group. Its guest must already contain the membership firewall.
-    if !packages.iter().any(|package| package == "iptables") {
-        packages.push("iptables".to_string());
-    }
-    if !packages.iter().any(|package| package == "libtdx-verify") {
-        packages.push("libtdx-verify".to_string());
+    // The Trustiflux startup unit uses ss to wait for the CDH listener.
+    for required in ["iptables", "libtdx-verify", "iproute"] {
+        if !packages.iter().any(|package| package == required) {
+            packages.push(required.to_string());
+        }
     }
     if (spec.deploys_debug_image() || spec.service.ssh)
         && !packages.iter().any(|package| package == "openssh-server")

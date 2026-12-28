@@ -1435,6 +1435,14 @@ EOF
     systemctl enable sshd.service || true
 fi
 
+# The CDH unit is Type=simple. Its process can be up while the socket
+# left by early boot is still refusing the API server's first connection.
+mkdir -p /etc/systemd/system/trustiflux-api-server.service.d
+cat > /etc/systemd/system/trustiflux-api-server.service.d/30-cagent-cdh.conf <<'EOF'
+[Service]
+ExecStartPre=/bin/bash -c 'until /usr/sbin/ss -Hxln src /run/confidential-containers/cdh.sock | grep -q LISTEN; do sleep 0.1; done'
+EOF
+
 mkdir -p /etc/systemd/system/trusted-network-gateway.service.d
 cat > /etc/systemd/system/trusted-network-gateway.service.d/10-confidential-agent-wait-aa.conf <<'EOF'
 [Unit]
