@@ -67,6 +67,7 @@ fn release_identity(cli: &Cli, path: &Path, release_digest: &str) -> Result<Rele
     shelter_json(
         cli,
         &[
+            "cloud".into(),
             "image".into(),
             "inspect-release".into(),
             path.into(),
@@ -261,7 +262,14 @@ pub(in crate::app) fn resolve_artifact(
     )
 }
 
-fn verify_disk(cli: &Cli, base: &Path, release: &ReleaseIdentity, deep: bool) -> Result<PathBuf> {
+fn verify_disk(
+    cli: &Cli,
+    base: &Path,
+    release: &ReleaseIdentity,
+    source: &Path,
+    digest: &str,
+    deep: bool,
+) -> Result<PathBuf> {
     let file = if base.is_dir() {
         base.join("artifact-manifest.json")
     } else {
@@ -272,22 +280,28 @@ fn verify_disk(cli: &Cli, base: &Path, release: &ReleaseIdentity, deep: bool) ->
     struct Verification {
         manifest_digest: String,
     }
-    let mut args = vec![
-        "image".into(),
-        "verify".into(),
-        file.as_os_str().into(),
-        "--format".into(),
-        "json".into(),
-    ];
-    if deep {
+    let args = if deep {
         eprintln!("[ca] Verifying release integrity and inspecting the local disk structure");
+        vec![
+            "image".into(),
+            "verify".into(),
+            file.as_os_str().into(),
+            "--format".into(),
+            "json".into(),
+        ]
     } else {
         eprintln!("[ca] Verifying prebuilt image files against the trusted release manifest");
-        args.extend([
-            "--release-manifest".into(),
-            release.manifest_digest.as_str().into(),
-        ]);
-    }
+        vec![
+            "cloud".into(),
+            "image".into(),
+            "verify".into(),
+            file.as_os_str().into(),
+            "--release".into(),
+            source.into(),
+            "--release-digest".into(),
+            digest.into(),
+        ]
+    };
     let checked: Verification = shelter_json(cli, &args)?;
     anyhow::ensure!(
         checked.manifest_digest == release.manifest_digest,
@@ -325,16 +339,16 @@ pub(super) fn publish_artifact(
         !args.verify_disk || cfg!(target_os = "linux"),
         "--verify-disk requires Linux disk tools"
     );
-    let release = release_identity(
-        cli,
-        args.image_release
-            .as_deref()
-            .context("expected --image-release")?,
-        args.release_digest
-            .as_deref()
-            .context("expected --release-digest")?,
-    )?;
-    let disk_path = verify_disk(cli, input, &release, args.verify_disk)?;
+    let source = args
+        .image_release
+        .as_deref()
+        .context("expected --image-release")?;
+    let digest = args
+        .release_digest
+        .as_deref()
+        .context("expected --release-digest")?;
+    let release = release_identity(cli, source, digest)?;
+    let disk_path = verify_disk(cli, input, &release, source, digest, args.verify_disk)?;
     let region = args.region.as_deref().context("expected --region")?;
     let location = Location::new(cli, region, &release.manifest_digest)?;
     let mut lock = location.lock()?;

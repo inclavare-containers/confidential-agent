@@ -304,7 +304,7 @@ assert (parts.scheme == 'https' and parts.hostname and not parts.username
         and not any(c.isspace() or c == '\\' for c in proxy)), 'invalid GitHub proxy prefix'
 filename = repo / 'pm/artifact_mirror.py'
 original = filename.read_text()
-needle = '    return Source(url, dest, sha256, fallbacks=() if url == archive else (archive,))'
+needle = '    mirrored = npm_registry_url(url, os.environ)'
 marker = '    # CA: route pinned GitHub binaries through the configured proxy first.'
 replacement = '\n'.join([
     marker,
@@ -345,13 +345,13 @@ filename = repo / 'pm/lock.json'
 original = filename.read_bytes()
 lock = json.loads(original)
 python = lock['packages']['python']
-assert python['version'] == '3.14.7+20260901', 'refresh the compact Python pin for this Hermes version'
-base = 'https://github.com/astral-sh/python-build-standalone/releases/download/20260901/'
-name = 'cpython-3.14.7+20260901-x86_64-unknown-linux-gnu-install_only'
+assert python['version'] == '3.14.9+20261021', 'refresh the compact Python pin for this Hermes version'
+base = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261021/'
+name = 'cpython-3.14.9+20261021-x86_64-unknown-linux-gnu-install_only'
 source = {'url': base + name + '.tar.gz',
-          'sha256': '0ab3305457051cd3e7c031857e005f1bda17c218a1990567dacaaac6dd1d14f0'}
+          'sha256': 'dfa4c5a40c47f338f41658017be550c72247c391e6bfb1fa4da03ebc8451abdf'}
 replacement = {'url': base + name + '_stripped.tar.gz',
-               'sha256': '3959f92825141e04adf44982d3a83ee57af0877e893b0796e04c1468749d9b04'}
+               'sha256': '561e91c1cadf30e84aec94d1917384ae3267e5f3e6e135e51fd1578bb19f4064'}
 artifact = python['artifacts']['linux-x64']
 assert artifact in (source, replacement), 'unexpected upstream Python artifact; refusing to replace its pin'
 if artifact == source:

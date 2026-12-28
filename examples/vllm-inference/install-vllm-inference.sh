@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.28.0}"
+VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.36.0}"
 PYPI_INDEX_URL="${OPENCLAW_VLLM_PYPI_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}"
 NVIDIA_DRIVER_VERSION="${NVIDIA_DRIVER_VERSION:-580.82.07}"
 NVIDIA_DRIVER_URL="${NVIDIA_DRIVER_URL:-https://cn.download.nvidia.cn/tesla/${NVIDIA_DRIVER_VERSION}/NVIDIA-Linux-x86_64-${NVIDIA_DRIVER_VERSION}.run}"
@@ -245,7 +245,7 @@ cat >/usr/local/bin/cai-vllm-install-deps.sh <<'EOF'
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 PYPI_INDEX_URL="${OPENCLAW_VLLM_PYPI_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}"
-VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.28.0}"
+VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.36.0}"
 vllm_requirements=("vllm==$VLLM_VERSION")
 if [[ "$VLLM_VERSION" == "0.28.0" ]]; then
   # Keep the multimodal processor compatible with this vLLM release.

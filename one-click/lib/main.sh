@@ -52,19 +52,19 @@ Deploy options:
   --disk-gb GB                   Default: 512
   --allowed-cidr CIDR[,CIDR...]  Operator access CIDR list; may be repeated
   --gateway-token TOKEN          OpenClaw gateway token; generated if omitted
-  --openclaw-version VERSION     Default: 2026.10.3
-  --node-version VERSION         Default: 24.21.0
+  --openclaw-version VERSION     Default: 2026.12.22
+  --node-version VERSION         Default: 26.15.1
   --npm-registry URL             npm registry used inside the guest image
   --vllm-model-id ID             vLLM ModelScope model id; default: Qwen/Qwen3.6-35B-A3B
   --vllm-model-dir PATH          vLLM model directory; default: /opt/models/Qwen3.6-35B-A3B
   --vllm-served-model-name NAME  vLLM served model name; default: Qwen3.6-35B-A3B
   --vllm-port PORT               vLLM OpenAI-compatible API port; default: 8090
-  --vllm-version VERSION         vLLM package version; default: 0.28.0
+  --vllm-version VERSION         vLLM package version; default: 0.36.0
   --vllm-build-variants LIST     vLLM build variants: release, debug, or release,debug; default: release
   --enable-dingtalk              Enable DingTalk channel
   --reference-values MODE        rekor or sample; default: rekor
   --cosign-key PATH              Existing cosign private key for rekor mode
-  --slsa-generator PATH          Default: /usr/libexec/shelter/slsa/slsa-generator
+  --slsa-generator PATH          Default: /usr/libexec/cagent/slsa/slsa-generator
   --skip-build                   Skip confidential image build
   --skip-deploy                  Skip cloud deploy
   --no-start-connect             Do not start the local connect tunnel after deploy
@@ -111,7 +111,7 @@ Deploy options:
   --allowed-cidr CIDR[,CIDR...]  Operator access CIDR list; may be repeated
   --gateway-token TOKEN          Connect tunnel token; generated if omitted
   --vllm-port PORT               vLLM OpenAI-compatible API port; default: 8080
-  --vllm-version VERSION         vLLM package version; default: 0.28.0
+  --vllm-version VERSION         vLLM package version; default: 0.36.0
   --vllm-build-variants LIST     vLLM image variants: release or debug; default: release
   --vllm-served-model-name NAME  vLLM served model name; default: Qwen3.8-27B
   --oss-bucket NAME              OSS bucket holding the encrypted model artifact (required)
@@ -120,7 +120,7 @@ Deploy options:
   --model-key-file PATH          Local gocryptfs model key file (required, must exist)
   --reference-values MODE        rekor or sample; default: rekor
   --cosign-key PATH              Existing cosign private key for rekor mode
-  --slsa-generator PATH          Default: /usr/libexec/shelter/slsa/slsa-generator
+  --slsa-generator PATH          Default: /usr/libexec/cagent/slsa/slsa-generator
   --skip-build                   Skip confidential image build
   --skip-deploy                  Skip cloud deploy
   --no-start-connect             Do not start the local connect tunnel after deploy
@@ -191,7 +191,7 @@ Deploy options:
   --enable-dingtalk              Enable DingTalk channel (OpenClaw)
   --reference-values MODE        rekor or sample; default: rekor
   --cosign-key PATH              Existing cosign private key for rekor image build
-  --slsa-generator PATH          Default: /usr/libexec/shelter/slsa/slsa-generator
+  --slsa-generator PATH          Default: /usr/libexec/cagent/slsa/slsa-generator
   --skip-build                   Skip confidential image build (when --image-source build)
   --skip-deploy                  Skip cloud deploy
   --no-start-connect             Do not start the local connect tunnel after deploy
@@ -267,10 +267,10 @@ init_defaults() {
   CA_OPENCLAW_VLLM_MODEL_DIR="${CA_OPENCLAW_VLLM_MODEL_DIR:-${OPENCLAW_VLLM_MODEL_DIR:-/opt/models/Qwen3.6-35B-A3B}}"
   CA_OPENCLAW_VLLM_SERVED_MODEL_NAME="${CA_OPENCLAW_VLLM_SERVED_MODEL_NAME:-${OPENCLAW_VLLM_SERVED_MODEL_NAME:-Qwen3.6-35B-A3B}}"
   CA_OPENCLAW_VLLM_PORT="${CA_OPENCLAW_VLLM_PORT:-${OPENCLAW_VLLM_PORT:-8090}}"
-  CA_OPENCLAW_VLLM_VERSION="${CA_OPENCLAW_VLLM_VERSION:-${OPENCLAW_VLLM_VERSION:-0.28.0}}"
+  CA_OPENCLAW_VLLM_VERSION="${CA_OPENCLAW_VLLM_VERSION:-${OPENCLAW_VLLM_VERSION:-0.36.0}}"
   CA_OPENCLAW_VLLM_BUILD_VARIANTS="${CA_OPENCLAW_VLLM_BUILD_VARIANTS:-${OPENCLAW_VLLM_BUILD_VARIANTS:-release}}"
   CA_VLLM_INFERENCE_PORT="${CA_VLLM_INFERENCE_PORT:-${VLLM_INFERENCE_PORT:-8080}}"
-  CA_VLLM_INFERENCE_VERSION="${CA_VLLM_INFERENCE_VERSION:-${VLLM_INFERENCE_VERSION:-0.28.0}}"
+  CA_VLLM_INFERENCE_VERSION="${CA_VLLM_INFERENCE_VERSION:-${VLLM_INFERENCE_VERSION:-0.36.0}}"
   CA_VLLM_INFERENCE_BUILD_VARIANTS="${CA_VLLM_INFERENCE_BUILD_VARIANTS:-${VLLM_INFERENCE_BUILD_VARIANTS:-release}}"
   CA_VLLM_INFERENCE_SERVED_MODEL_NAME="${CA_VLLM_INFERENCE_SERVED_MODEL_NAME:-${VLLM_INFERENCE_SERVED_MODEL_NAME:-Qwen3.8-27B}}"
   CA_OSS_BUCKET="${CA_OSS_BUCKET:-${OSS_BUCKET:-}}"
@@ -281,7 +281,7 @@ init_defaults() {
   CA_WORK_DIR_EXPLICIT=0
   [[ -z "${CA_WORK_DIR:-}" ]] || CA_WORK_DIR_EXPLICIT=1
   CA_WORK_DIR="${CA_WORK_DIR:-$CA_STATE_DIR/one-click}"
-  CA_SLSA_GENERATOR="${CA_SLSA_GENERATOR:-/usr/libexec/shelter/slsa/slsa-generator}"
+  CA_SLSA_GENERATOR="${CA_SLSA_GENERATOR:-/usr/libexec/cagent/slsa/slsa-generator}"
   CA_STATUS_TIMEOUT_SEC="${CA_STATUS_TIMEOUT_SEC:-900}"
   CA_CONNECT_TIMEOUT_SEC="${CA_CONNECT_TIMEOUT_SEC:-240}"
   CA_CONNECT_READINESS_PATH="${CA_CONNECT_READINESS_PATH:-}"

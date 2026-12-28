@@ -235,7 +235,7 @@ sh "$INSTALL_SCRIPT"
 | Instance Type        | `ecs.gn8v-tee.4xlarge`                                 | 默认 TDX 异构机密计算实例规格。               |
 | System Disk          | `512G`                                                 | 镜像与运行态所需磁盘空间。                    |
 | Replicas            | `1`                                                    | 运行vLLM的gn8v-tee实例副本数。                                |
-| vLLM Version         | `0.28.0`                                               | vLLM 推理引擎版本。                           |
+| vLLM Version         | `0.36.0`                                               | vLLM 推理引擎版本。                           |
 | vLLM Port            | `8080`                                                 | vLLM OpenAI 兼容 API 端口。                   |
 | Served Model Name    | `Qwen3.8-27B`                                            | vLLM 对外暴露的模型名称。                     |
 | Reference Value      | `rekor`                                                | 构建后将参考值上传 Rekor，部署时使用 Rekor 验证。 |
@@ -380,14 +380,14 @@ TNG隧道监听在部署机本地 `127.0.0.1:8080`。通过 `curl http://127.0.0
 
 | 访问方式 | 获取方式 |
 | --- | --- |
-| 代理网关（HTTP代理/socks5代理/透明代理）| 可从[GitHub仓库](https://github.com/inclavare-containers/TNG/releases/tag/v2.9.2)获取二进制/容器，[文档及示例](https://github.com/inclavare-containers/TNG/blob/v2.9.2/docs/configuration_zh.md) |
-| Python SDK | `pip install tng-sdk==2.9.2`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.9.2/tng-python) |
-| Go SDK | 使用 TNG `v2.9.2` 源码中的 `tng-go` 模块，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.9.2/tng-go) |
-| JS SDK | `npm i @inclavare-containers/tng@2.9.2`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.9.2/tng-wasm) |
+| 代理网关（HTTP代理/socks5代理/透明代理）| 可从[GitHub仓库](https://github.com/inclavare-containers/TNG/releases/tag/v2.13.0)获取二进制/容器，[文档及示例](https://github.com/inclavare-containers/TNG/blob/v2.13.0/docs/configuration_zh.md) |
+| Python SDK | `pip install tng-sdk==2.13.0`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.13.0/tng-python) |
+| Go SDK | 使用 TNG `v2.13.0` 源码中的 `tng-go` 模块，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.13.0/tng-go) |
+| JS SDK | `npm i @inclavare-containers/tng@2.13.0`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.13.0/tng-wasm) |
 
 这些集成方式需要配置与部署一致的加密协议、证明策略和参考值。可用 `confidential-agent connect --service vllm-inference --render-only` 查看当前客户端配置；不要使用 SDK 示例中的 `no_ra=True` 替代证明验证。HTTP/SOCKS5 代理按 IP 过滤目标时使用 `ip` 或 `ip_cidr`，`domain` 只匹配域名。
 
-Go SDK 的未指定版本安装命令可能返回 `no matching versions`。取得 TNG `v2.9.2` 源码后，可在已有 Go 项目中使用本地模块：
+Go SDK 的未指定版本安装命令可能返回 `no matching versions`。取得 TNG `v2.13.0` 源码后，可在已有 Go 项目中使用本地模块：
 
 ```bash
 go mod edit -require=github.com/inclavare-containers/tng/tng-go@v0.0.0

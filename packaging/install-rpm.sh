@@ -112,5 +112,5 @@ else
   if ((${#packages[@]})); then dnf install -y "${packages[@]}"; fi
   if ((${#reinstall[@]})); then dnf reinstall -y "${reinstall[@]}"; fi
   confidential-agent --version
-  rpm -q cagent shelter attestation-challenge-client libtdx-verify trusted-network-gateway
+  rpm -q cagent shelter libtdx-verify
 fi

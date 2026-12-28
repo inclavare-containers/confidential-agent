@@ -784,6 +784,12 @@ fn rekor_artifact_roots(paths: &ContextPaths, state: &LocalServiceState) -> Vec<
     roots.push(
         paths
             .shelter_work_dir
+            .join("publications")
+            .join(&state.build.build_id),
+    );
+    roots.push(
+        paths
+            .shelter_work_dir
             .join("images")
             .join(&state.build.build_id),
     );

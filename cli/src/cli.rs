@@ -294,7 +294,7 @@ pub(crate) struct InitArgs {
     pub(crate) reference_values: Option<InitReferenceValues>,
     #[arg(long)]
     pub(crate) cosign_key: Option<PathBuf>,
-    #[arg(long, default_value = "/usr/libexec/shelter/slsa/slsa-generator")]
+    #[arg(long, default_value = "/usr/libexec/cagent/slsa/slsa-generator")]
     pub(crate) slsa_generator: PathBuf,
     #[arg(long, env = "DASHSCOPE_API_KEY")]
     pub(crate) dashscope_api_key: Option<String>,
@@ -331,7 +331,7 @@ pub(crate) struct InitArgs {
     pub(crate) vllm_served_model_name: String,
     #[arg(long)]
     pub(crate) vllm_port: Option<u16>,
-    #[arg(long, default_value = "0.28.0")]
+    #[arg(long, default_value = "0.36.0")]
     pub(crate) vllm_version: String,
     #[arg(long, default_value = "release")]
     pub(crate) vllm_build_variants: String,

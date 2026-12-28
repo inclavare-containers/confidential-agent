@@ -203,8 +203,8 @@ ensure_host_node22() {
   if host_node22_usable; then
     return
   fi
-  is_root || die "installing Node.js ${CA_NODE_VERSION:-24.21.0} requires root"
-  command -v npm >/dev/null 2>&1 || die "npm is required to install Node.js ${CA_NODE_VERSION:-24.21.0}; rerun without --skip-deps or install npm manually"
+  is_root || die "installing Node.js ${CA_NODE_VERSION:-26.15.1} requires root"
+  command -v npm >/dev/null 2>&1 || die "npm is required to install Node.js ${CA_NODE_VERSION:-26.15.1}; rerun without --skip-deps or install npm manually"
   npm config set registry "${CA_NPM_REGISTRY:-https://registry.npmmirror.com/}"
   require_cmd tar
   require_cmd xz
@@ -220,10 +220,10 @@ ensure_host_node22() {
     ln -sf "$n_bin" /usr/local/bin/n
     hash -r
   fi
-  install_node_with_retry "${CA_NODE_VERSION:-24.21.0}" "$n_bin"
+  install_node_with_retry "${CA_NODE_VERSION:-26.15.1}" "$n_bin"
   export PATH=/usr/local/bin:/usr/local/sbin:$PATH
   hash -r
-  host_node22_usable || die "Node.js ${CA_NODE_VERSION:-24.21.0} is not usable after installation"
+  host_node22_usable || die "Node.js ${CA_NODE_VERSION:-26.15.1} is not usable after installation"
 }
 
 npm_global_package_version() {

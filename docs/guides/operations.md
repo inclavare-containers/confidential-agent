@@ -223,7 +223,7 @@ confidential-agent upgrade check        # 在替换部署机 CLI 或重启实例
 
 | 现象 | 常见原因 | 处理 |
 |---|---|---|
-| `build` 报 TNG RPM 或版本不匹配 | AliLinux 3 源中解析到的 Guest TNG 不是 `2.9.2-1.al8`，或部署机 TNG 版本不对 | 确认 `alinux3-plus` 源中有目标版本，安装 cagent RPM 声明的 TNG 版本 |
+| `build` 报 TNG 版本不匹配 | 客机程序与当前工具清单的版本不同 | 检查 `/usr/libexec/cagent/bin/tng --version` 和 `CA_TOOLS_DIR`，更新配套工具后重新构建。 |
 | `deploy` 报缺少 operator peering | 没有包含 `control` + `status` 的 operator peering | `peering add --role operator ...` |
 | 部署完成后 `inject-resource` 一直超时 | 安全组未放通 8006，或 peering 的 `control` scope 不包含部署机 | `peering list` 检查后 `peering apply` |
 | Guest `phase` 长期停在 `waiting-resources` | 某个 `required: true` 资源缺失或 sha256 不符 | `status --live --json` 查看 `applied_resources` |

@@ -601,6 +601,10 @@ const DEFAULT_POLICY: &str = include_str!("../../tools/policies/trustee-opa-defa
 #[cfg(any(feature = "full", test))]
 const LOCAL_DEV_POLICY: &str = include_str!("../../tools/policies/trustee-opa-local-dev.rego");
 
+#[cfg(any(feature = "full", test))]
+mod build_image;
+#[cfg(any(feature = "full", test))]
+use build_image::build_image;
 mod commands;
 #[cfg(test)]
 use commands::deploy_shelter_args;
@@ -723,12 +727,6 @@ fn prepare(
         .clone()
         .unwrap_or_else(|| shelter_build_id(&spec));
     let render_options = ShelterRenderOptions {
-        build_id: Some(build_id.clone()),
-        images_dir: Some(paths.artifacts_dir.clone()),
-        cache_dir: Some(paths.cache_dir.clone()),
-        terraform_dir: terraform_dir.clone(),
-        include_deploy: options.include_deploy,
-        local_image_source: None,
         deploy_resource_name: options
             .deploy_names
             .as_ref()
@@ -756,7 +754,7 @@ fn prepare(
     } else {
         (
             paths.rendered_config.clone(),
-            render_build_config(&spec, &assets, &render_options)?,
+            render_build_config(&spec, &assets)?,
         )
     };
     fs::write(&rendered_path, rendered)
@@ -1414,13 +1412,8 @@ ForwardToConsole=no
 ForwardToKMsg=no
 ForwardToSyslog=no
 EOF
-expected_tng_nevra='trusted-network-gateway-2.9.2-1.al8.x86_64'
-installed_tng_nevra="$(rpm -q trusted-network-gateway 2>/dev/null || true)"
-if [ "$installed_tng_nevra" != "$expected_tng_nevra" ]; then
-    echo "unexpected TNG package: got '$installed_tng_nevra', expected '$expected_tng_nevra'" >&2
-    exit 1
-fi
-expected_tng_version='tng 2.9.2'
+mkdir -p /etc/tng
+expected_tng_version='tng 2.13.0'
 installed_tng_version="$(/usr/bin/tng --version | sed -n '1p')"
 if [ "$installed_tng_version" != "$expected_tng_version" ]; then
     echo "unexpected TNG binary: got '$installed_tng_version', expected '$expected_tng_version'" >&2

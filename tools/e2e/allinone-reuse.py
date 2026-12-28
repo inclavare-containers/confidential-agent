@@ -23,7 +23,7 @@ import urllib.request
 from probes.native_service import connected
 from resource_ledger import record_service
 
-CRYPTPILOT_GUEST_SHA256 = "2a0d2793b167d18600af103af810fb2bded78a61add99be786a909679d79fece"
+CRYPTPILOT_GUEST_SHA256 = "cc7528c6025455753c4380168d9af50771004368217aa027775a08607d9cd399"
 
 
 def run(command, evidence, timeout=1800, success=True, env=None):
@@ -676,7 +676,7 @@ def cryptpilot_boot_evidence(consumer, label, boot_id, console, require_resize=F
     digest = consumer.ssh(label + "-cryptpilot-sha256", "sha256sum /usr/bin/cryptpilot-fde").stdout.split()[0].decode()
     assert digest == CRYPTPILOT_GUEST_SHA256, "actual guest Cryptpilot differs from the official pinned ELF"
     version = consumer.ssh(label + "-cryptpilot-version", "/usr/bin/cryptpilot-fde --version").stdout.decode()
-    assert version.splitlines() and version.splitlines()[0] == "cryptpilot-fde 0.9.3", "actual guest Cryptpilot version differs"
+    assert version.splitlines() and version.splitlines()[0] == "cryptpilot-fde 0.10.0", "actual guest Cryptpilot version differs"
     probe = Path(__file__).parent / "probes/cryptpilot-filesystems.py"
     filesystem = consumer.ssh(label + "-filesystems", "python3.11 -c " + shlex.quote(probe.read_text()))
     evidence = json.loads(filesystem.stdout)

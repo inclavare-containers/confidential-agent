@@ -326,7 +326,7 @@ attestation:
     artifact_version: "20260430"
     rekor_url: https://rekor.sigstore.dev
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     rv_name: measurement.uki.SHA-384
     required: true
 ```
@@ -347,7 +347,7 @@ attestation:
 | `artifact_version` | — | 发布方自定义的版本字符串 |
 | `rekor_url` | `https://rekor.sigstore.dev` | 非空 |
 | `cosign_key` | — | 签名私钥。`required: true` 时必填 |
-| `slsa_generator` | `/usr/libexec/shelter/slsa/slsa-generator` | SLSA provenance 生成器 |
+| `slsa_generator` | `/usr/libexec/cagent/slsa/slsa-generator` | SLSA provenance 生成器 |
 | `rv_name` | — | 参考值名称。Trustee 默认策略读取 `measurement.uki.SHA-384` |
 | `required` | `false` | `true` 时签名或上传失败会让整个流程失败（CLI 会有限次重试） |
 
@@ -505,7 +505,7 @@ attestation:
   reference_values: rekor
   rekor:
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     required: true
 
 resources:

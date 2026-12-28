@@ -1256,6 +1256,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn gpu_consumers_use_rekor_and_only_request_advertised_instance_ssh() {
         let temp = tempfile::tempdir().unwrap();
@@ -1343,6 +1344,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn untargeted_and_targeted_cpu_builders_generate_the_same_shared_image_builder() {
         let _guard = super::super::tests::ENV_LOCK.lock().unwrap();

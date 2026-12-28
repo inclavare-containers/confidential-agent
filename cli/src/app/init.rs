@@ -791,7 +791,7 @@ build:
     - name: epel
       baseurl: https://mirrors.aliyun.com/epel/8/Everything/$basearch/
       gpgkey: https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-8
-  packages: [binutils, ca-certificates, curl, elfutils-libelf-devel, findutils, gcc, gcc-c++, git, glibc-devel, jq, kernel, kernel-devel, kernel-headers, kmod, make, nodejs, npm, openssl3, pciutils, pkgconf-pkg-config, podman, python3.11, python3.11-devel, python3.11-pip, rpm, tar, wget, xz, zlib-devel]
+  packages: [binutils, ca-certificates, curl, elfutils-libelf-devel, findutils, gcc, gcc-c++, git, glibc-devel, jq, kernel, kernel-devel, kernel-headers, kmod, make, libatomic, nodejs, npm, openssl3, pciutils, pkgconf-pkg-config, podman, python3.11, python3.11-devel, python3.11-pip, rpm, tar, wget, xz, zlib-devel]
   files:
 {files}  scripts: [./install-openclaw-vllm.sh]
   variants:
@@ -1304,6 +1304,7 @@ mod tests {
         assert!(parse_vllm_build_variants("release,fast").is_err());
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn openclaw_vllm_init_defaults_to_release_and_preserves_static_libs() {
         let _guard = ENV_LOCK.lock().unwrap();
@@ -1370,6 +1371,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn openclaw_vllm_init_can_generate_debug_variant() {
         let project = InitProject {
@@ -1384,7 +1386,7 @@ mod tests {
             replicas: 1,
             reference_values: InitReferenceValues::Sample,
             cosign_key: None,
-            slsa_generator: PathBuf::from("/usr/libexec/shelter/slsa/slsa-generator"),
+            slsa_generator: PathBuf::from("/usr/libexec/cagent/slsa/slsa-generator"),
             dashscope_key: None,
             dashscope_base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1".to_string(),
             dashscope_anthropic_base_url: "https://dashscope.aliyuncs.com/apps/anthropic"
@@ -1427,7 +1429,7 @@ mod tests {
             replicas,
             reference_values: InitReferenceValues::Sample,
             cosign_key: None,
-            slsa_generator: PathBuf::from("/usr/libexec/shelter/slsa/slsa-generator"),
+            slsa_generator: PathBuf::from("/usr/libexec/cagent/slsa/slsa-generator"),
             dashscope_key: None,
             dashscope_base_url: String::new(),
             dashscope_anthropic_base_url: String::new(),
@@ -1479,7 +1481,7 @@ mod tests {
             replicas: 1,
             reference_values: InitReferenceValues::Rekor,
             cosign_key: None,
-            slsa_generator: PathBuf::from("/usr/libexec/shelter/slsa/slsa-generator"),
+            slsa_generator: PathBuf::from("/usr/libexec/cagent/slsa/slsa-generator"),
             dashscope_key: Some("sk-test".to_string()),
             dashscope_base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1".to_string(),
             dashscope_anthropic_base_url: "https://dashscope.aliyuncs.com/apps/anthropic"
@@ -1494,7 +1496,7 @@ mod tests {
             vllm_model_dir: String::new(),
             vllm_served_model_name: String::new(),
             vllm_port: 8090,
-            vllm_version: "0.28.0".to_string(),
+            vllm_version: "0.36.0".to_string(),
             vllm_build_variants: VllmBuildVariants::default(),
             oss_bucket: String::new(),
             oss_endpoint: "https://oss-cn-beijing-internal.aliyuncs.com".to_string(),
@@ -1539,6 +1541,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn vllm_inference_init_succeeds_without_dashscope_key() {
         let _guard = ENV_LOCK.lock().unwrap();

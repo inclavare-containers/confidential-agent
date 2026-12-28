@@ -51,7 +51,7 @@ def allinone_spec(case, cosign, resume=False, *, hardened=False):
 def verify_full_hardening_build(case):
     manifest = json.loads((case.state / "services/allinone-hardened-builder/manifest.json").read_text())
     rendered = Path(manifest["shelter_config"]).read_text()
-    assert re.search(r"(?m)^  harden:\n    enabled: true\n    mode: full$", rendered), \
+    assert re.search(r"(?m)^    harden:\n      enabled: true\n      mode: full$", rendered), \
         "strict allinone release was not built with FULL HARDENING"
     assert manifest.get("debug_ssh") is None and manifest.get("ssh") is None
     contract = manifest["runtime_contract"]

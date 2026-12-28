@@ -144,7 +144,7 @@ def generate(directory, image, mode, region, prefix, *, harnesses=None, ssh=True
                 "zone_id": os.environ.get("E2E_ZONE_ID", "cn-beijing-i"), "instance_type": os.environ.get("E2E_INSTANCE_TYPE", "ecs.g9i.xlarge"),
                 "disk_gb": 120, "image": image}, "attestation": {"tee": "tdx", "mode": mode,
                 "reference_values": "rekor", "rekor": {
-                    "slsa_generator": "/usr/libexec/shelter/slsa/slsa-generator"}}, "resources": resources}
+                    "slsa_generator": "/usr/libexec/cagent/slsa/slsa-generator"}}, "resources": resources}
         if native:
             port = runtime_config["port"]
             spec["service"].update(ports=[port], connect=[port])

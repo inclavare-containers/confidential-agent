@@ -22,14 +22,14 @@
   ],
   "configuration_schema": "confidential-agent/allinone-runtime/v1",
   "software_versions": {
-    "openclaw": "2026.10.3",
-    "codex": "0.162.1",
-    "claude-code": "2.1.299",
-    "qodercli": "1.1.70",
-    "opencode": "1.19.0",
-    "pi": "1.5.2",
-    "dsh": "0.2.2-rc.1",
-    "hermes": "e06df9c2eae6901f4c88f464e0ae6e753c0428b8",
+    "openclaw": "2026.12.22",
+    "codex": "0.180.0",
+    "claude-code": "2.1.358",
+    "qodercli": "1.2.6",
+    "opencode": "1.19.6",
+    "pi": "1.12.0",
+    "dsh": "0.4.0-rc.1",
+    "hermes": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
     "dingtalk": "3.9.1"
   }
 }

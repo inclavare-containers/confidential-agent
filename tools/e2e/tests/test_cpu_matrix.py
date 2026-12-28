@@ -89,7 +89,7 @@ class CpuMatrixTests(unittest.TestCase):
             for mode, capability, ssh in [('partial', None, None), ('full', 'instance-ssh-v1', None),
                                            ('full', None, {'private_key': '/producer-key'})]:
                 with self.subTest(mode=mode, capability=capability, ssh=ssh):
-                    rendered.write_text('security:\n  harden:\n    enabled: true\n    mode: ' + mode + '\n')
+                    rendered.write_text('artifact:\n  security:\n    harden:\n      enabled: true\n      mode: ' + mode + '\n')
                     changed = json.loads(json.dumps(manifest))
                     changed['ssh'] = ssh
                     if capability:

@@ -415,7 +415,7 @@ pub(super) fn prepared_from_state(
 
 pub(super) fn shelter_build_result_path(work_dir: &Path, build_id: &str) -> PathBuf {
     work_dir
-        .join("images")
+        .join("publications")
         .join(build_id)
         .join("build-result.json")
 }
@@ -478,6 +478,7 @@ fn rvps_sample_values(value: &serde_json::Value) -> Result<serde_json::Value> {
         .as_object()
         .context("Shelter reference values must be an object")?
         .clone();
+    object.remove("shelter.reference-values");
     object.remove("shelter.reference-values.v1");
     let samples: BTreeMap<String, Vec<String>> =
         serde_json::from_value(serde_json::Value::Object(object))
@@ -556,7 +557,7 @@ pub(super) fn verify_initrd_binaries_in_plan(
     config: &serde_yaml::Value,
     plan: &serde_json::Value,
 ) -> Result<()> {
-    let required = config["initrd"]["binaries"]
+    let required = config["artifact"]["initrd"]["binaries"]
         .as_sequence()
         .context("rendered Shelter config lacks initrd.binaries")?;
     let planned = plan
@@ -603,7 +604,10 @@ pub(super) fn shelter_command(cli: &Cli, args: &[OsString]) -> Result<Command> {
     // All callers use either a bare subcommand or the global --work-dir pair.
     // Inspect only the command, so an image tag cannot select credentials.
     let subcommand = match args {
-        [option, _, command, ..] if option == "--work-dir" => command.to_str(),
+        [option, _, cloud, command, ..] if option == "--work-dir" && cloud == "cloud" => {
+            command.to_str()
+        }
+        [cloud, command, ..] if cloud == "cloud" => command.to_str(),
         [command, ..] => command.to_str(),
         [] => None,
     };
@@ -658,10 +662,9 @@ pub(super) fn bind_shelter_deployment(cli: &Cli, prepared: &mut PreparedConfig) 
         &[
             "--work-dir".into(),
             prepared.shelter_work_dir.as_os_str().to_os_string(),
+            "cloud".into(),
             "inspect".into(),
             expected_name.into(),
-            "--format".into(),
-            "json".into(),
         ],
     )?
     .output()
@@ -674,7 +677,7 @@ pub(super) fn bind_shelter_deployment(cli: &Cli, prepared: &mut PreparedConfig) 
     let status: serde_json::Value = serde_json::from_slice(&output.stdout)
         .context("failed to parse Shelter deployment status")?;
     anyhow::ensure!(
-        status["schema_version"] == "io.shelter.instance-status/v1"
+        status["schema"] == "io.shelter.instance-status"
             && status["name"].as_str() == Some(expected_name)
             && status["location"] == "remote",
         "Shelter status does not identify managed deployment '{expected_name}'"
@@ -891,7 +894,7 @@ mod tests {
         let path = shelter_build_result_path(Path::new("/work"), "build-123");
         assert_eq!(
             path,
-            PathBuf::from("/work/images/build-123/build-result.json")
+            PathBuf::from("/work/publications/build-123/build-result.json")
         );
     }
 
@@ -936,13 +939,13 @@ mod tests {
         let values = json!({
             "measurement.uki.SHA-256": ["a".repeat(64)],
             "measurement.uki.SHA-384": ["b".repeat(96)],
-            "shelter.reference-values.v1": {"measured_boot": {"tdx_rtmr2_sha384": "c".repeat(96)}}
+            "shelter.reference-values": {"measured_boot": {"tdx_rtmr2_sha384": "c".repeat(96)}}
         });
         let sample = rvps_sample_values(&values).unwrap();
         assert_eq!(sample.as_object().unwrap().len(), 2);
         assert_eq!(sample["measurement.uki.SHA-384"], json!(["b".repeat(96)]));
         assert!(rvps_sample_values(
-            &json!({"shelter.reference-values.v1": values["shelter.reference-values.v1"]})
+            &json!({"shelter.reference-values": values["shelter.reference-values"]})
         )
         .is_err());
         let mut bad = values.clone();

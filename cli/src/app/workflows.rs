@@ -488,6 +488,7 @@ pub(super) fn refresh_active_shelter_deploys(
         let mut args = vec![
             "--work-dir".into(),
             prepared.shelter_work_dir.as_os_str().to_os_string(),
+            "cloud".into(),
             "network".into(),
             "update".into(),
             service.deploy.resource_name.clone().into(),
@@ -562,9 +563,6 @@ pub(super) fn render_service_config_from_state(
     let rendered = render_runtime_config(
         &spec,
         &ShelterRenderOptions {
-            build_id: Some(state.build.build_id.clone()),
-            include_deploy: true,
-            local_image_source: None,
             deploy_resource_name: Some(state.deploy.resource_name.clone()),
             local_image_import_name: state.deploy.image_import_name.clone(),
             cloud_image_id: state.deploy.published_image_id.clone(),
@@ -572,7 +570,6 @@ pub(super) fn render_service_config_from_state(
             mesh_peer_cidrs,
             peerings: read_peerings_or_empty(state_dir)?,
             deployer_cidr: snapshot.deployer_cidr,
-            ..ShelterRenderOptions::default()
         },
     )?;
     fs::write(&rendered_config, rendered)

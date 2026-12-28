@@ -163,7 +163,7 @@ def copy_layout(reference, release, work, oras):
         for source in (reference, mirror):
             try:
                 manifest, challenge, token = fetch_manifest(source)
-                if manifest.get('artifactType') != 'application/vnd.shelter.artifact.v1' or not any(
+                if manifest.get('artifactType') not in ('application/vnd.shelter.artifact', 'application/vnd.shelter.artifact.v1') or not any(
                     layer['digest'] == disk and layer['size'] == size for layer in manifest.get('layers', [])
                 ):
                     raise ValueError('OCI artifact does not contain the disk described by the release')
@@ -179,10 +179,11 @@ def copy_layout(reference, release, work, oras):
                 log(f'{error}; trying ghcr.1ms.run')
 
 
-def verify_artifact(shelter, artifact, manifest_digest, verify_disk):
+def verify_artifact(shelter, artifact, manifest_digest, verify_disk, metadata):
     command = [shelter, 'image', 'verify', artifact / 'artifact-manifest.json', '--format', 'json']
     if not verify_disk:
-        command.extend(['--release-manifest', manifest_digest])
+        command = [shelter, 'cloud', 'image', 'verify', artifact / 'artifact-manifest.json',
+                   '--release', metadata['image_release'], '--release-digest', metadata['release_digest']]
     result = json.loads(subprocess.check_output(command))
     if result['manifest_digest'] != manifest_digest:
         raise ValueError('local artifact does not match the release manifest')
@@ -191,7 +192,7 @@ def verify_artifact(shelter, artifact, manifest_digest, verify_disk):
 def artifact_for(metadata, output, shelter, oras, verify_disk=False):
     reference = metadata['oci_reference']
     release = json.loads(subprocess.check_output([
-        shelter, 'image', 'inspect-release', metadata['image_release'],
+        shelter, 'cloud', 'image', 'inspect-release', metadata['image_release'],
         '--metadata-only', '--release-digest', metadata['release_digest'],
     ]))
     work = output / reference.rsplit('@sha256:', 1)[1]
@@ -201,7 +202,7 @@ def artifact_for(metadata, output, shelter, oras, verify_disk=False):
     with (work / 'download.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if artifact.is_dir():
-            verify_artifact(shelter, artifact, release['manifest_digest'], verify_disk)
+            verify_artifact(shelter, artifact, release['manifest_digest'], verify_disk, metadata)
         else:
             copy_layout(reference, release, work, oras)
             with tempfile.TemporaryDirectory(dir=work) as staging:
@@ -209,7 +210,7 @@ def artifact_for(metadata, output, shelter, oras, verify_disk=False):
                 digest = reference.rsplit('@', 1)[1]
                 subprocess.run([oras, 'pull', '--oci-layout', f'{layout}@{digest}', '--output', bundle],
                                check=True, stdout=sys.stderr)
-                verify_artifact(shelter, bundle, release['manifest_digest'], verify_disk)
+                verify_artifact(shelter, bundle, release['manifest_digest'], verify_disk, metadata)
                 bundle.replace(artifact)
         if layout.is_dir():
             shutil.rmtree(layout)

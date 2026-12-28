@@ -184,8 +184,8 @@ run_case() {
   mapfile -d '' init_args < <(init_common_args "$INIT_OUTPUT_DIR" "$DISK_GB")
   init_args+=(
     --gateway-token "$token"
-    --openclaw-version "${E2E_OPENCLAW_VERSION:-2026.10.3}"
-    --node-version "${E2E_OPENCLAW_NODE_VERSION:-24.21.0}"
+    --openclaw-version "${E2E_OPENCLAW_VERSION:-2026.12.22}"
+    --node-version "${E2E_OPENCLAW_NODE_VERSION:-26.15.1}"
     --npm-registry "${E2E_NPM_REGISTRY:-https://registry.npmmirror.com/}"
     --vllm-build-variants "$VLLM_BUILD_VARIANTS"
   )

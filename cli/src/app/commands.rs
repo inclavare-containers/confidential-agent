@@ -96,16 +96,7 @@ pub(super) fn cmd_build(cli: &Cli, args: &BuildArgs) -> Result<()> {
         if !args.render_only {
             verify_shelter_initrd_support(cli, &prepared.rendered_config)?;
             println!("[ca] building {variant} image with Shelter...");
-            let mut shelter_args = vec![
-                OsString::from("--work-dir"),
-                prepared.shelter_work_dir.as_os_str().to_os_string(),
-                OsString::from("build"),
-                OsString::from("-f"),
-                prepared.rendered_config.as_os_str().to_os_string(),
-                OsString::from("--tag"),
-                OsString::from(prepared.shelter_build_id.clone()),
-            ];
-            run_shelter(cli, &mut shelter_args)?;
+            build_image(cli, &variant_spec, &prepared)?;
         }
         if variant == selected_variant {
             selected_rendered = Some(fs::read_to_string(&prepared.rendered_config).with_context(
@@ -2559,8 +2550,8 @@ pub(super) fn cmd_destroy(cli: &Cli, args: &DestroyArgs) -> Result<()> {
     let mut shelter_args = vec![
         OsString::from("--work-dir"),
         manifest.shelter_work_dir.as_os_str().to_os_string(),
+        OsString::from("cloud"),
         OsString::from("rm"),
-        OsString::from("-f"),
         OsString::from(
             existing_state
                 .as_ref()
@@ -2698,10 +2689,8 @@ fn shelter_inventory_is_empty(cli: &Cli, work_dir: &Path) -> Result<bool> {
         &[
             "--work-dir".into(),
             work_dir.as_os_str().to_os_string(),
+            "cloud".into(),
             "ps".into(),
-            "--all".into(),
-            "--format".into(),
-            "json".into(),
         ],
     )?
     .stdin(Stdio::null())
@@ -2734,6 +2723,7 @@ pub(super) fn deploy_shelter_args(prepared: &PreparedConfig) -> Vec<OsString> {
     let mut args = vec![
         "--work-dir".into(),
         prepared.shelter_work_dir.as_os_str().to_os_string(),
+        "cloud".into(),
         "run".into(),
     ];
     if let Some(image) = &prepared.image {
@@ -2754,7 +2744,6 @@ pub(super) fn deploy_shelter_args(prepared: &PreparedConfig) -> Vec<OsString> {
     // Creating an instance consumes an independent runtime document. Build
     // inputs and guest capabilities remain fixed in the selected image.
     args.extend([
-        OsString::from("-d"),
         OsString::from("--target"),
         OsString::from("deploy"),
         OsString::from("--name"),

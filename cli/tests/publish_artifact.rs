@@ -319,7 +319,7 @@ fn prebuilt_publish_runs_deep_disk_inspection_only_on_request() {
             .output()
             .unwrap(),
     );
-    assert_eq!(fixture.calls("verify"), [MANIFEST, "deep"]);
+    assert_eq!(fixture.calls("verify"), ["image-release.json", "deep"]);
 }
 
 #[test]
@@ -373,14 +373,14 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 def shel():
-    operation, source = args[1:3]
+    operation, source = args[args.index("image")+1:][:2]
     if operation == "inspect-release":
         data = Path(source).read_bytes()
         if arg("--release-digest") != digest(data):
             sys.exit("release digest mismatch")
         return json.loads(data)
     if operation == "verify":
-        log("verify", arg("--release-manifest") if "--release-manifest" in args else "deep")
+        log("verify", arg("--release") if "--release" in args else "deep")
         path = Path(source)
         manifest = json.loads(path.read_text())
         disk, = manifest["outputs"]

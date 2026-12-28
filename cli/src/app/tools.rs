@@ -2,9 +2,6 @@ use super::*;
 
 pub(super) fn tool_path(tools_dir: &Path, tool: &str) -> Result<PathBuf> {
     let mut candidates = vec![tools_dir.join(tool)];
-    if tool == "rekor-cli" {
-        candidates.push(PathBuf::from("/usr/libexec/shelter/bin/rekor-cli"));
-    }
     if let Some(path) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&path).map(|dir| dir.join(tool)));
     }

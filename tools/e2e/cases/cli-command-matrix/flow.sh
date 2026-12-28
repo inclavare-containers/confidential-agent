@@ -361,7 +361,8 @@ PY
   jq -e 'map(select(.service_id == "matrix")) | length > 0 and all(.image_present == false) and any(.[] | .publications[]; .image_id == "m-matrixpublished")' "$WORK_DIR/image-list-after-rm.out" >/dev/null
 
   matrix_generate_fixtures
-  matrix_expect_failure image-publish-mismatch "does not match requested service" image publish wrong --spec "$WORK_DIR/matrix.yaml" --no-wait
+  sed 's/^  id: matrix$/  id: wrong/' "$WORK_DIR/matrix.yaml" > "$WORK_DIR/mismatch.yaml"
+  matrix_expect_failure image-publish-mismatch "does not match requested service" image publish matrix --spec "$WORK_DIR/mismatch.yaml" --no-wait
   matrix_expect_success image-unpublish-no-match image unpublish matrix --image-id m-not-present
 
   matrix_expect_success a2a-list-empty a2a list

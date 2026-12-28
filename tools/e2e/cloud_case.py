@@ -88,7 +88,7 @@ def release_selection(directory, region):
     release = json.loads(path.read_text())
     if not any(value["region"] == region for value in release["images"]):
         raise ValueError("release has no image mapping for region " + region)
-    return {"release": str(path), "manifest": release["manifest"]["manifest_digest"],
+    return {"release": str(path), "manifest": release["expected"]["manifest_digest"],
             "release_digest": (directory / "image-release.sha256").read_text().strip()}
 
 

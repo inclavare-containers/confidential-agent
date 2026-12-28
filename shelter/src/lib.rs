@@ -2,8 +2,7 @@ use anyhow::Result;
 use confidential_agent_core::peerings::{PeeringScope, PeeringsFile};
 use confidential_agent_core::schema::{confidential_ports, AGENT_CARD_PORT, DAEMON_STATUS_PORT};
 use confidential_agent_core::spec::{
-    AgentSpec, AttestationMode, AttestationTee, BuildCleanupSpec, BuildContainerSpec,
-    BuildRepositorySpec, Qcow2Compression, ReferenceValueMode, RekorSpec,
+    image_disk_bytes, AgentSpec, AttestationMode, AttestationTee, BuildContainerSpec, ContainerMode,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,12 +31,6 @@ pub struct GuestFileAsset {
 
 #[derive(Debug, Clone, Default)]
 pub struct ShelterRenderOptions {
-    pub build_id: Option<String>,
-    pub images_dir: Option<PathBuf>,
-    pub cache_dir: Option<PathBuf>,
-    pub terraform_dir: Option<PathBuf>,
-    pub include_deploy: bool,
-    pub local_image_source: Option<PathBuf>,
     pub deploy_resource_name: Option<String>,
     pub local_image_import_name: Option<String>,
     pub cloud_image_id: Option<String>,
@@ -52,88 +45,73 @@ pub struct ShelterRenderOptions {
     pub deployer_cidr: Option<String>,
 }
 
-pub fn render_build_config(
-    spec: &AgentSpec,
-    assets: &GuestAssets,
-    options: &ShelterRenderOptions,
-) -> Result<String> {
+pub fn render_build_config(spec: &AgentSpec, assets: &GuestAssets) -> Result<String> {
     spec.ensure_mvp_supported()?;
-
-    let config = ShelterBuildConfig {
-        // The supported V1 build schema retains CA's initrd, Rekor and
-        // container mount settings, which have no lossless V2 representation.
-        version: 1,
-        output: (spec.build.resize.is_some() || spec.build.qcow2_compression.is_some()).then(
-            || ShelterOutputConfig {
-                disk_size: spec.build.resize.clone(),
-                qcow2_compression: spec.build.qcow2_compression,
-            },
-        ),
-        container: spec.build.container.clone(),
-        packages: shelter_packages(spec, assets),
-        repos: spec.build.repos.clone(),
-        // CA's TNG transparent proxy and workload drivers require modules beyond
-        // Shelter's generic minimal-network keep-list.
-        kernel: ShelterKernel {
-            modules_policy: "full",
-        },
-        cleanup: shelter_cleanup(&spec.build.cleanup),
-        files: guest_files(assets),
-        scripts: assets
-            .guest_setup_script
-            .iter()
-            .map(|path| ShelterScript {
-                path: path.clone(),
-                stage: "post-install".to_string(),
-            })
-            .chain(spec.build.scripts.iter().map(|path| ShelterScript {
-                path: path.clone(),
-                stage: "post-install".to_string(),
-            }))
-            .collect(),
-        services: shelter_services(spec),
-        rekor: render_rekor_config(spec, options.build_id.as_deref()),
-        sysconfig: ShelterSysconfig {
-            network: ShelterNetwork { enabled: true },
-        },
-        security: ShelterSecurity::challenge_defaults(assets, spec),
-        initrd: ShelterInitrd {
-            network: true,
-            binaries: vec![
-                "/usr/local/bin/confidential-agentd".to_string(),
-                "/usr/bin/confidential-data-hub".to_string(),
-            ],
-        },
-        runtime: if options.include_deploy {
-            Some(ShelterRuntime {
-                profiles: BTreeMap::from([(
-                    "ca-attestation",
-                    ShelterRuntimeProfile {
-                        trust: "verified",
-                        attestation: "disabled",
-                        forbid_fallback: true,
-                    },
-                )]),
-                targets: BTreeMap::from([(
-                    "deploy",
-                    ShelterRuntimeTarget {
-                        provider: "terraform-alicloud",
-                        profiles: vec!["ca-attestation"],
-                        provider_options: render_deploy_config(spec, options)?,
-                    },
-                )]),
-            })
-        } else {
-            None
-        },
-    };
-
-    serde_yaml::to_string(&config).map_err(Into::into)
+    let build = &spec.build;
+    let mut image = serde_json::json!({
+        "rootfs":"disk", "init":"systemd", "kernel":{"modules_policy":"full"}
+    });
+    if let Some(size) = &build.resize {
+        image["disk_size"] = image_disk_bytes(size)?.to_string().into();
+    }
+    if let Some(compression) = build.qcow2_compression {
+        image["qcow2_compression"] = serde_json::to_value(compression)?;
+    }
+    let mut services = vec!["confidential-agentd.service", "cai-gateway.service"];
+    if spec.deploys_debug_image() {
+        services.push("sshd.service");
+    }
+    let scripts: Vec<_> = assets
+        .guest_setup_script
+        .iter()
+        .chain(build.scripts.iter())
+        .map(|path| serde_json::json!({"source":path, "stage":"post-install"}))
+        .collect();
+    let mut artifact = serde_json::json!({
+        "distribution":{"id":"alinux","release":"3"},
+        "image": image,
+        "packages":{"runtime":shelter_packages(spec)},
+        "repositories":build.repos,
+        "files":guest_files(assets),
+        "scripts":scripts,
+        "services":{"enable":services},
+        "capabilities":{"network":true},
+        "security":ShelterSecurity::challenge_defaults(assets, spec),
+        "initrd":{"network":true,"binaries":[
+            "/usr/local/bin/confidential-agentd", "/usr/bin/confidential-data-hub"
+        ]}
+    });
+    if build.cleanup.remove_static_libs == Some(false) {
+        artifact["cleanup"] = serde_json::json!({"keep":["static_libs"]});
+    }
+    if let Some(container) = &build.container {
+        artifact["container"] = container_input(container)?;
+    }
+    Ok(serde_yaml::to_string(
+        &serde_json::json!({"artifact":artifact}),
+    )?)
 }
 
-fn shelter_packages(spec: &AgentSpec, _assets: &GuestAssets) -> Vec<String> {
+fn container_input(container: &BuildContainerSpec) -> Result<serde_json::Value> {
+    let mut input = serde_json::json!({
+        "mode":container.mode, "command":container.command, "environment":container.env,
+        "working_directory":container.working_dir,"image":container.image,
+        "archive":container.archive,"name":container.name,"pull":container.pull,
+    });
+    if container.mode == ContainerMode::Runtime {
+        input["runtime"] = serde_json::to_value(container.runtime)?;
+        if let Some(network) = container.network {
+            input["network"] = network.into();
+        }
+        if !container.mounts.is_empty() {
+            input["mounts"] = serde_json::to_value(&container.mounts)?;
+        }
+    }
+    Ok(input)
+}
+
+fn shelter_packages(spec: &AgentSpec) -> Vec<String> {
     let mut packages = spec.build.packages.clone();
-    packages.push("trusted-network-gateway-2.9.2-1.al8.x86_64".to_string());
     // A single-node image can later be published and consumed as an OHTTP
     // replica group. Its guest must already contain the membership firewall.
     if !packages.iter().any(|package| package == "iptables") {
@@ -148,34 +126,6 @@ fn shelter_packages(spec: &AgentSpec, _assets: &GuestAssets) -> Vec<String> {
         packages.push("openssh-server".to_string());
     }
     packages
-}
-
-fn shelter_cleanup(cleanup: &BuildCleanupSpec) -> ShelterCleanupConfig {
-    ShelterCleanupConfig {
-        remove_static_libs: cleanup.remove_static_libs,
-        // Cloud soft reboot needs the input tags consumed by systemd-logind.
-        trim_udev_helpers: false,
-    }
-}
-
-fn shelter_services(spec: &AgentSpec) -> Vec<ShelterServiceUnit> {
-    let mut services = vec![
-        ShelterServiceUnit {
-            name: "confidential-agentd.service".to_string(),
-            enable: true,
-        },
-        ShelterServiceUnit {
-            name: "cai-gateway.service".to_string(),
-            enable: true,
-        },
-    ];
-    if spec.deploys_debug_image() {
-        services.push(ShelterServiceUnit {
-            name: "sshd.service".to_string(),
-            enable: true,
-        });
-    }
-    services
 }
 
 fn guest_files(assets: &GuestAssets) -> Vec<ShelterFileMapping> {
@@ -250,40 +200,24 @@ fn render_deploy_config(
             .deploy_resource_name
             .clone()
             .unwrap_or_else(|| spec.service.id.clone()),
-        backend: "terraform".to_string(),
-        cloud: "alicloud".to_string(),
-        terraform_dir: options.terraform_dir.clone(),
         region: deploy.region.clone(),
         zone_id: deploy.zone_id.clone(),
         ip: deploy.private_ip.clone(),
         instance_type: deploy.instance_type.clone(),
-        cc_mode: Some(shelter_cc(spec.attestation.tee).to_string()),
-        attestation_authority: None,
         disk_size: Some(spec.deployment_disk_gb()?),
         security_group: ShelterDeploySecurityGroup {
             rules: security_group_rules(spec, options),
         },
         image_id: options.cloud_image_id.clone(),
-        image: if options.cloud_image_id.is_some() {
-            None
-        } else {
-            Some(ShelterDeployImageConfig {
-                source: options.local_image_source.as_ref().map(|source| {
-                    ShelterDeployImageSource {
-                        path: source.clone(),
-                        base: "config_dir".to_string(),
-                    }
-                }),
-                name: Some(
-                    options
-                        .local_image_import_name
-                        .clone()
-                        .unwrap_or_else(|| shelter_build_id(spec)),
-                ),
-                bucket: None,
-                nvme_support: Some("supported".to_string()),
-            })
-        },
+        image: options
+            .cloud_image_id
+            .is_none()
+            .then(|| ShelterDeployImageConfig {
+                name: options
+                    .local_image_import_name
+                    .clone()
+                    .unwrap_or_else(|| shelter_build_id(spec)),
+            }),
         vpc_id: deploy.vpc_id.clone(),
         vswitch_id: deploy.vswitch_id.clone(),
         security_group_id: deploy.security_group_id.clone(),
@@ -304,31 +238,24 @@ fn render_deploy_config(
     })
 }
 
-/// Render the runtime-only V2 document used with an immutable Shelter image.
+/// Render the cloud runtime document used with an immutable Shelter image.
 ///
 /// The image operand determines the local disk; the runtime document contains
 /// only deployment intent and never includes build-host paths or guest assets.
 pub fn render_runtime_config(spec: &AgentSpec, options: &ShelterRenderOptions) -> Result<String> {
     spec.ensure_mvp_supported()?;
-    render_runtime_document(render_deploy_config(spec, options)?)
+    render_runtime_document(spec.attestation.tee, render_deploy_config(spec, options)?)
 }
 
-fn render_runtime_document(mut deploy: ShelterDeployConfig) -> Result<String> {
-    // CA appraises the TDX evidence and releases keys itself. Make this owner
-    // explicit instead of presenting disabled Shelter attestation as no owner.
-    deploy.attestation_authority = Some("external");
-    if let Some(image) = &mut deploy.image {
-        image.source = None;
-    }
-    deploy.terraform_dir = None;
+fn render_runtime_document(tee: AttestationTee, deploy: ShelterDeployConfig) -> Result<String> {
+    // CA verifies the evidence and releases secrets independently of Shelter.
     serde_yaml::to_string(&ShelterRuntimeDocument {
-        version: 2,
         default_target: "deploy",
         targets: BTreeMap::from([(
             "deploy",
             ShelterRuntimeDocumentTarget {
                 provider: "terraform-alicloud",
-                trust: "verified",
+                tee: shelter_cc(tee),
                 attestation: "disabled",
                 provider_options: deploy,
             },
@@ -355,26 +282,11 @@ pub fn render_image_runtime_target(
     // The signed release supplies its image identity. A manifest digest must
     // not be converted into a cloud image import name.
     deploy.image = None;
-    render_runtime_document(deploy)
+    render_runtime_document(spec.attestation.tee, deploy)
 }
 
 pub fn shelter_build_id(spec: &AgentSpec) -> String {
     format!("{}-{}", spec.image_id(), spec.image_variant())
-}
-
-fn render_rekor_config(spec: &AgentSpec, build_id: Option<&str>) -> Option<ShelterRekorConfig> {
-    if spec.attestation.reference_values != ReferenceValueMode::Rekor {
-        return None;
-    }
-
-    spec.attestation.rekor.as_ref().map(|rekor| {
-        let artifact_id = rekor.artifact_id.clone().unwrap_or_else(|| {
-            build_id
-                .map(str::to_string)
-                .unwrap_or_else(|| shelter_build_id(spec))
-        });
-        ShelterRekorConfig::from_spec(artifact_id, rekor)
-    })
 }
 
 fn security_group_rules(
@@ -480,92 +392,6 @@ struct ShelterSlbConfig {
 }
 
 #[derive(Debug, Serialize)]
-struct ShelterBuildConfig {
-    version: u8,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    output: Option<ShelterOutputConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    container: Option<BuildContainerSpec>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    packages: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    repos: Vec<BuildRepositorySpec>,
-    kernel: ShelterKernel,
-    cleanup: ShelterCleanupConfig,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    files: Vec<ShelterFileMapping>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    scripts: Vec<ShelterScript>,
-    services: Vec<ShelterServiceUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    rekor: Option<ShelterRekorConfig>,
-    sysconfig: ShelterSysconfig,
-    security: ShelterSecurity,
-    initrd: ShelterInitrd,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    runtime: Option<ShelterRuntime>,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterKernel {
-    #[serde(rename = "modules-policy")]
-    modules_policy: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterOutputConfig {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    disk_size: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    qcow2_compression: Option<Qcow2Compression>,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterCleanupConfig {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remove_static_libs: Option<bool>,
-    trim_udev_helpers: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterRekorConfig {
-    enabled: bool,
-    artifact_id: String,
-    artifact_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    artifact_version: Option<String>,
-    rekor_url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cosign_key: Option<PathBuf>,
-    slsa_generator: PathBuf,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    rv_name: Option<String>,
-    required: bool,
-}
-
-impl ShelterRekorConfig {
-    fn from_spec(artifact_id: String, spec: &RekorSpec) -> Self {
-        Self {
-            enabled: true,
-            artifact_id,
-            artifact_type: spec.artifact_type.clone(),
-            artifact_version: spec.artifact_version.clone(),
-            rekor_url: spec.rekor_url.clone(),
-            cosign_key: spec.cosign_key.clone(),
-            slsa_generator: spec.slsa_generator.clone(),
-            // CA's TDX appraisal uses the SHA-384 UKI bank. Shelter can emit
-            // multiple banks, so its first-key default is not sufficient.
-            rv_name: Some(
-                spec.rv_name
-                    .clone()
-                    .unwrap_or_else(|| "measurement.uki.SHA-384".to_string()),
-            ),
-            required: spec.required,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
 struct ShelterFileMapping {
     source: PathBuf,
     destination: Option<String>,
@@ -574,23 +400,11 @@ struct ShelterFileMapping {
 }
 
 #[derive(Debug, Serialize)]
-struct ShelterScript {
-    path: PathBuf,
-    stage: String,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterServiceUnit {
-    name: String,
-    enable: bool,
-}
-
-#[derive(Debug, Serialize)]
 struct ShelterSecurity {
     harden: ShelterHarden,
     trustiflux: ShelterTrustiflux,
     tng: bool,
-    disk: ShelterSecurityDisk,
+    disk: ShelterCryptpilotDisk,
 }
 
 impl ShelterSecurity {
@@ -618,7 +432,7 @@ impl ShelterSecurity {
             },
             trustiflux: ShelterTrustiflux::challenge_defaults(),
             tng: false,
-            disk: ShelterSecurityDisk::cryptpilot_defaults(assets, spec),
+            disk: ShelterCryptpilotDisk::writable_layer_defaults(assets, spec),
         }
     }
 }
@@ -629,21 +443,6 @@ struct ShelterHarden {
     mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     ssh_key: Option<PathBuf>,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterSecurityDisk {
-    engine: String,
-    cryptpilot: ShelterCryptpilotDisk,
-}
-
-impl ShelterSecurityDisk {
-    fn cryptpilot_defaults(assets: &GuestAssets, spec: &AgentSpec) -> Self {
-        Self {
-            engine: "cryptpilot".to_string(),
-            cryptpilot: ShelterCryptpilotDisk::writable_layer_defaults(assets, spec),
-        }
-    }
 }
 
 #[derive(Debug, Serialize)]
@@ -659,7 +458,7 @@ impl ShelterCryptpilotDisk {
         Self {
             fde_config_file: assets.fde_config_file.clone(),
             // Shelter drives reference-value extraction off
-            // `security.disk.cryptpilot.rootfs.integrity`.
+            // `security.disk.rootfs.integrity`.
             rootfs: ShelterCryptpilotRootfs { integrity: true },
             // An explicit Shelter append string replaces its default console
             // arguments. CA's append option must preserve those boot diagnostics.
@@ -675,22 +474,6 @@ impl ShelterCryptpilotDisk {
 #[derive(Debug, Serialize)]
 struct ShelterCryptpilotRootfs {
     integrity: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterInitrd {
-    network: bool,
-    binaries: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterSysconfig {
-    network: ShelterNetwork,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterNetwork {
-    enabled: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -794,32 +577,8 @@ struct ShelterApiServer {
     allow_remote_resource_injection: bool,
 }
 
-// CA owns evidence verification and secret release for both challenge and Trustee.
-// This profile disables only Shelter's duplicate attestation workflow; provider
-// options still request TDX, and CA will not release keys before its own checks.
-#[derive(Debug, Serialize)]
-struct ShelterRuntime {
-    profiles: BTreeMap<&'static str, ShelterRuntimeProfile>,
-    targets: BTreeMap<&'static str, ShelterRuntimeTarget>,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterRuntimeProfile {
-    trust: &'static str,
-    attestation: &'static str,
-    forbid_fallback: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterRuntimeTarget {
-    provider: &'static str,
-    profiles: Vec<&'static str>,
-    provider_options: ShelterDeployConfig,
-}
-
 #[derive(Debug, Serialize)]
 struct ShelterRuntimeDocument {
-    version: u8,
     default_target: &'static str,
     targets: BTreeMap<&'static str, ShelterRuntimeDocumentTarget>,
 }
@@ -827,7 +586,7 @@ struct ShelterRuntimeDocument {
 #[derive(Debug, Serialize)]
 struct ShelterRuntimeDocumentTarget {
     provider: &'static str,
-    trust: &'static str,
+    tee: &'static str,
     attestation: &'static str,
     provider_options: ShelterDeployConfig,
 }
@@ -835,19 +594,11 @@ struct ShelterRuntimeDocumentTarget {
 #[derive(Debug, Serialize)]
 struct ShelterDeployConfig {
     name: String,
-    backend: String,
-    cloud: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    terraform_dir: Option<PathBuf>,
     region: String,
     zone_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     ip: Option<String>,
     instance_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cc_mode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    attestation_authority: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     disk_size: Option<u32>,
     security_group: ShelterDeploySecurityGroup,
@@ -883,6 +634,7 @@ struct ShelterDeploySecurityGroupRule {
     #[serde(rename = "type")]
     rule_type: String,
     protocol: String,
+    #[serde(rename = "port")]
     port_range: String,
     cidr: String,
     policy: String,
@@ -911,20 +663,7 @@ impl ShelterDeploySecurityGroupRule {
 
 #[derive(Debug, Serialize)]
 struct ShelterDeployImageConfig {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source: Option<ShelterDeployImageSource>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bucket: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nvme_support: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct ShelterDeployImageSource {
-    path: PathBuf,
-    base: String,
+    name: String,
 }
 
 fn is_false(value: &bool) -> bool {

@@ -10,7 +10,7 @@ service:
 build:
   image_name: cmaas-memory
   resize: 30G
-  packages: [ca-certificates, curl, jq, nodejs, npm, tar, xz]
+  packages: [ca-certificates, curl, jq, libatomic, nodejs, npm, tar, xz]
   scripts: [./install-cmaas.sh]
   variants:
     release:
@@ -32,7 +32,7 @@ attestation:
   reference_values: rekor
   rekor:
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     required: true
 
 resources: {}

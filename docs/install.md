@@ -33,8 +33,8 @@ confidential-agent --version
 安装器会做以下几件事：
 
 1. 从官方 Release 的 `release-manifest.json` 读取期望的 SHA-256；
-2. 下载 `cagent-0.4.1-1.al8.x86_64.rpm` 和配套的 `shelter-0.3.2-6.al8.x86_64.rpm`，同时校验文件摘要和 RPM payload 摘要；
-3. 通过 DNF 一起安装，并从 AliLinux 3 软件源解析其他依赖（例如 TNG `2.9.2-1.al8`）。
+2. 下载 `cagent-0.4.1-2.al8.x86_64.rpm` 和配套的 `shelter-0.4.1-2.al8.x86_64.rpm`，同时校验文件摘要和 RPM payload 摘要；
+3. 通过 DNF 一起安装，并从 AliLinux 3 软件源解析其他依赖（例如 `libtdx-verify`）。
 
 无需克隆源码或编译 Rust。其他用法：
 
@@ -46,9 +46,10 @@ confidential-agent --version
 手动安装本地 RPM（例如离线环境）：
 
 ```bash
-grep -E '  (cagent-0\.4\.1-1\.al8\.x86_64|shelter-0\.3\.2-6\.al8\.x86_64)\.rpm$' SHA256SUMS | sha256sum -c -
-sudo dnf install -y ./shelter-0.3.2-6.al8.x86_64.rpm ./cagent-0.4.1-1.al8.x86_64.rpm
-rpm -q cagent shelter attestation-challenge-client libtdx-verify trusted-network-gateway
+grep -E '  (cagent-0\.4\.1-2\.al8\.x86_64|shelter-0\.4\.1-2\.al8\.x86_64)\.rpm$' SHA256SUMS | sha256sum -c -
+sudo dnf install -y ./shelter-0.4.1-2.al8.x86_64.rpm ./cagent-0.4.1-2.al8.x86_64.rpm
+rpm -q cagent shelter libtdx-verify
+/usr/libexec/cagent/bin/tng --version
 ```
 
 已装过同版本时用 `sudo dnf reinstall -y`。
@@ -93,14 +94,14 @@ CLI 直接调用部署机上的原生工具，**不需要 Docker 或 Podman**（
 |---|---|---|
 | `confidential-agent` / `cagent` | cagent RPM 或 ZIP | 部署机 CLI |
 | `confidential-agentd`、`cai-gateway`、`cai-pep` | cagent RPM | 构建时放入 Guest 镜像，不在部署机上运行 |
-| `attestation-challenge-client`、DCAP/TDX 验证库 | RPM 依赖 | 远程证明、资源注入、证明报告 |
-| TNG 2.9.2 | RPM 依赖 | `connect` 隧道 |
-| cosign 3.0.6 | cagent 私有工具目录 | Rekor 签名、生成签名密钥、AgentCard 签名 |
-| aliyun 3.0.232、ossutil 1.7.18 | cagent 私有工具目录 | 镜像上传与导入、ALB 查询 |
-| oras 1.3.0 | cagent 私有工具目录 | 按 `@sha256` 拉取或推送 OCI 镜像产物 |
-| rekor-cli | Shelter RPM（`/usr/libexec/shelter/bin/rekor-cli`） | 参考值上传与审计 |
+| `attestation-challenge-client` 1.11.4、DCAP/TDX 验证库 | 客户端随 cagent 分发，验证库使用系统包 | 远程证明、资源注入、证明报告 |
+| TNG 2.13.0 | cagent 私有工具目录 | `connect` 隧道 |
+| cosign 3.1.7 | cagent 私有工具目录 | Rekor 签名、生成签名密钥、AgentCard 签名 |
+| aliyun 3.7.5、ossutil 1.7.19 | cagent 私有工具目录 | 镜像上传与导入、ALB 查询 |
+| oras 1.5.0 | cagent 私有工具目录 | 按 `@sha256` 拉取或推送 OCI 镜像产物 |
+| rekor-cli 1.6.6 | cagent 私有工具目录 | 参考值上传与审计 |
 | Shelter、Terraform 及 provider | Shelter RPM | 镜像构建、产物校验、云资源生命周期 |
-| mkosi、QEMU、LVM、cryptsetup 等 | Shelter RPM 依赖 | 磁盘镜像构建与 `--verify-disk` 检查（仅全功能版） |
+| QEMU、LVM、cryptsetup 等 | Shelter RPM 依赖 | 磁盘镜像构建与 `--verify-disk` 检查（仅全功能版） |
 | OpenSSH、jq、bash、coreutils、CA 证书 | 系统包 | SSH、脚本 |
 | Python 3.11+ | RPM 通过 DNF 安装；ZIP 由一键脚本按需安装到用户目录 | 发布元数据解析、预构建镜像下载、部分就绪探针 |
 

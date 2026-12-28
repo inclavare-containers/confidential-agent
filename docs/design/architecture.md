@@ -8,7 +8,7 @@ CA 自己实现的部分集中在四块：**面向用户的声明式 AppSpec、�
 
 | 上游 | 在 CA 中的角色 |
 |---|---|
-| [Shelter](https://github.com/inclavare-containers/shelter) | 用 mkosi 构建 UKI 镜像，通过 Terraform 编排阿里云资源，生成 sample 参考值与 SLSA provenance |
+| [Shelter](https://github.com/inclavare-containers/shelter) | 构建并校验 UKI 镜像和参考值，通过 Terraform 管理阿里云资源 |
 | [TNG](https://github.com/inclavare-containers/tng) | RATS-TLS / OHTTP 数据面，连接建立时完成证明与加密 |
 | [Trustiflux / Attestation Agent / CDH](https://github.com/confidential-containers) | Guest 内的远程证明端点与机密暂存 |
 | [CryptPilot](https://github.com/openanolis/cryptpilot) | initrd 阶段解锁加密可写层 |
@@ -54,8 +54,8 @@ flowchart LR
 ```mermaid
 flowchart LR
     S[("AppSpec<br/>confidential-agent/v1<br/>用户编写")]
-    S -->|render_build_config| SH["Shelter 构建配置<br/>version: 1"]
-    S -->|render_runtime_config| SR["Shelter 运行目标<br/>version: 2"]
+    S -->|render_build_config| SH["Shelter 构建配置<br/>artifact"]
+    S -->|render_runtime_config| SR["Shelter 运行目标<br/>targets.deploy"]
     S -->|render_bootstrap| BS[("BootstrapConfig<br/>bootstrap/v1")]
     S -->|部署快照| LS[("LocalServiceState<br/>service-state/v1")]
     LS -->|render_mesh_bundle| MB[("MeshBundle<br/>mesh-bundle/v1")]
@@ -95,21 +95,23 @@ sequenceDiagram
     CLI->>FS: 加锁；检查 phase 不在 active/deployed/deploying
     CLI->>FS: prepare_guest_assets（confidential-agentd、cai-gateway、fde 配置、OPA 策略、cosign 等）
     loop 每个 enabled 的 variant
-        CLI->>SH: render_build_config(spec, variant, assets)
+        CLI->>SH: render_build_config(spec, assets)
         SH-->>CLI: Shelter YAML
-        CLI->>SHB: shelter build -f shelter.yaml --tag <build_id>
-        SHB-->>FS: build-result.json、image.qcow2、参考值
+        CLI->>SHB: shelter build -q --progress rawjson --tag <build_id> shelter.yaml
+        SHB-->>FS: 不可变制品、disk.qcow2、参考值
+        SHB-->>CLI: 镜像和参考值路径
+        CLI->>FS: 保存发布信息和可选 Rekor 记录
     end
     CLI->>FS: manifest.json 记录各 variant 结果；state.json phase=built
 ```
 
 要点：
 
-- **镜像形态**：统一由 Shelter 原生构建器生成 rootfs，使用 UKI、CryptPilot 全盘加密和加密的持久增量层。原生 initramfs 通过 `initrd.binaries` 从 rootfs 收集 `confidential-agentd`、`confidential-data-hub` 及其 ELF 依赖，不再生成 dracut 模块。构建前会用 `shelter builder plan` 确认这些程序进入了 early-boot 计划。
-- **TNG 版本固定**：cagent RPM 依赖 AliLinux 3 源中的 `trusted-network-gateway-2.9.2-1.al8`。Guest 显式安装同一版本并设置 `security.tng: false`，避免 Shelter 自动引入其他版本；[`guest_setup_script`](../../cli/src/app.rs) 同时校验 RPM NEVRA 和 `tng --version`，不符时构建失败。仓库不携带 TNG 二进制。
+- **镜像形态**：统一由 Shelter 原生构建器生成 rootfs，使用 UKI、经完整性校验的只读根文件系统和加密的持久增量层。原生 initramfs 通过 `artifact.initrd.binaries` 从 rootfs 收集 `confidential-agentd`、`confidential-data-hub` 及其 ELF 依赖，不再生成 dracut 模块。构建前会用 `shelter builder plan` 确认这些程序进入了 early-boot 计划。
+- **TNG 版本固定**。cagent 的[工具清单](../../packaging/native-tools.tsv)记录 TNG 的发布版本和下载摘要。cagent 把校验后的 TNG 复制到 Guest 的 `/usr/bin/tng`，并在 `artifact.security` 中关闭 Shelter 的自动安装。
 - **多变体**：一次 `build` 构建所有 enabled 变体。`state.json` 中的 `build_id` 指向 `deploy.image_variant` 对应的变体，完整结果在 `manifest.json` 的 `variants` 中。
 - **build_id**：`<image_name>-<variant>-<run_id>`，`run_id` 精确到毫秒，避免重复构建互相覆盖。
-- **Shelter 配置版本**：构建使用显式 `version: 1` 配置，保留 V2 还不能完整表达的 `initrd.binaries`、Rekor 和容器挂载。`build.resize` → `output.disk_size`，`build.qcow2_compression` → `output.qcow2_compression`，`build.cleanup` → 顶层 `cleanup`，CryptPilot → `security.disk.engine: cryptpilot` 与 `security.disk.cryptpilot.*`。
+- **构建和部署分离**。Shelter 0.4.1 使用 `artifact` 描述构建。`build.resize` 转为 `artifact.image.disk_size` 的字节数，压缩选项写入 `artifact.image.qcow2_compression`。磁盘保护和早期启动配置分别写入 `artifact.security.disk` 与 `artifact.initrd`。cagent 独立管理 Rekor 签名密钥和发布记录。
 - 构建阶段**不读取** `peerings.yaml`，也不渲染部署目标或安全组。
 
 ## 4. `deploy` 流程
@@ -130,11 +132,11 @@ sequenceDiagram
     CLI->>CLI: 校验 phase、peering；渲染 bootstrap 与运行目标
     CLI->>CLI: 保存部署名，phase=deploying
     alt 使用已发布镜像（deploy.image）
-        CLI->>SHB: shelter run -d --release release.json --release-digest sha256:… -c shelter-runtime.yaml --target deploy --name <name>
+        CLI->>SHB: shelter cloud run --release release.json --release-digest sha256:… -c shelter-runtime.yaml --target deploy --name <name>
     else 本地构建，已有匹配的已发布镜像
-        CLI->>SHB: shelter run <image_tag> -d -c shelter-runtime.yaml --target deploy --name <name>（复用 image_id）
+        CLI->>SHB: shelter cloud run <image_tag> -c shelter-runtime.yaml --target deploy --name <name>（复用 image_id）
     else 本地构建，首次部署
-        CLI->>SHB: shelter run <image_tag> -d ...（上传 OSS、导入镜像）
+        CLI->>SHB: shelter cloud run <image_tag> ...（上传 OSS、导入镜像）
     end
     SHB->>TF: 创建 ECS、VPC、安全组
     CLI->>SHB: inspect <name> --format json（实例 ID、Terraform 目录）
@@ -157,30 +159,25 @@ sequenceDiagram
     CLI->>G: 轮询 GET :8088/status
     CLI->>CLI: render_mesh_bundle，写 mesh-bundle.json
     CLI->>ACC: 向所有活跃服务下发 mesh bundle
-    CLI->>SHB: network update（为对端公网 IP 更新安全组）
+    CLI->>SHB: cloud network update（为对端公网 IP 更新安全组）
     CLI->>CLI: phase=activating → 所有副本就绪后 active
 ```
 
-**Shelter 运行目标**：部署不修改构建快照，而是由 [`render_runtime_config`](../../shelter/src/lib.rs) 单独生成 `version: 2` 的 `shelter-runtime.yaml`：
+**Shelter 运行目标**由 [`render_runtime_config`](../../shelter/src/lib.rs) 写入独立的 `shelter-runtime.yaml`。部署、网络变更和销毁使用同一服务名。
 
 ```yaml
-version: 2
 default_target: deploy
 targets:
   deploy:
     provider: terraform-alicloud
-    trust: verified
+    tee: tdx
     attestation: disabled            # Shelter 不做证明
     provider_options:
       name: openclaw-20260429201011  # sanitize(service.id) + "-" + run_id
-      backend: terraform
-      cloud: alicloud
       region: cn-beijing
       zone_id: cn-beijing-i
       instance_type: ecs.g9i.xlarge
       disk_size: 32
-      cc_mode: tdx
-      attestation_authority: external  # 证明与取密由 CA 负责
       security_group:
         rules: []                    # 由 peerings 与服务端口生成，见 security_group_rules
       tags:
@@ -188,7 +185,7 @@ targets:
         confidential-agent-image-variant: <variant>
 ```
 
-Shelter 负责创建 TDX 实例，证据验证和密钥释放由 CA 的 challenge/Trustee 流程完成。`inspect` 读取实例 ID 和 Terraform 目录，`network update` 只更新受管实例的网络，`rm -f` 删除实例。部署名与 build ID 分开保存。
+Shelter 负责创建 TDX 实例，证据验证和密钥释放由 CA 的 challenge/Trustee 流程完成。`cloud inspect` 读取实例 ID 和 Terraform 目录，`cloud network update` 只更新受管实例的网络，`cloud rm` 删除实例。部署名与 build ID 分开保存。
 
 **challenge 注入**：[`challenge_inject`](../../cli/src/app/tools.rs) 通过 `attestation-challenge-client inject-resource` 访问 `http://<ip>:8006`。每个资源先尝试直连，失败后回退到部署机的代理环境变量。
 
@@ -222,7 +219,7 @@ flowchart TB
 相关 systemd 配置来自三处：
 
 - 守护进程的 rootfs unit：[`agentd_service_unit`](../../cli/src/app.rs)。initrd 中没有单独的取密 unit，由 [`cryptpilot_fde_config`](../../cli/src/app.rs) 的 `exec` provider 在 CryptPilot 校时后直接调用 `confidential-agentd initrd-fetch`（Guest 有效截止时间 210 秒）。
-- 构建期 setup 脚本：[`guest_setup_script`](../../cli/src/app.rs) 校验 TNG RPM，并保持发行版 TNG unit 禁用，由守护进程在资源与路由就绪后管理 TNG。内置 Attestation Service 配置显式选择 `background_check`、`coco` 和 RATS-TLS 复用（`rats_tls.multiplex: true`），mesh、A2A 和客户端使用相同的传输模式。`libtdx-verify` 由 AliLinux 3 源安装，供 `attestation-challenge-client` 使用。
+- 构建期 setup 脚本：[`guest_setup_script`](../../cli/src/app.rs) 校验打包的 TNG 版本，并保持 TNG unit 禁用，由守护进程在资源与路由就绪后管理 TNG。内置 Attestation Service 配置显式选择 `background_check`、`coco` 和 RATS-TLS 复用（`rats_tls.multiplex: true`），mesh、A2A 和客户端使用相同的传输模式。`libtdx-verify` 由 AliLinux 3 源安装，供 `attestation-challenge-client` 使用。
 - 各示例自己的安装脚本，例如 [`examples/openclaw/install-openclaw.sh`](../../examples/openclaw/install-openclaw.sh) 注册 `cai-openclaw-gateway.service`；AppSpec 的 `service.app_service` 决定守护进程是否把它纳入 `app_ready` 判断。
 
 **资源应用**：守护进程在写入资源前停止 `app_service`，把 provider 暂存区中的资源原子复制到目标路径，并强制校验 sha256、权限、属主（[`apply_resource_once`](../../daemon/src/app.rs)），成功后再启动 `app_service`。`app_ready` 判断会从实例主网卡地址（只有 mesh 端口时为 `127.0.0.1`）探测 `service.ports`。

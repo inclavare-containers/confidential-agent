@@ -172,7 +172,7 @@ PY
   record_file_as_block "$service imported image:" "$image_out" json
 }
 
-assert_trustee_guest_tng_28() {
+assert_trustee_guest_tng() {
   local service="$1"
   local host key output check
   host="$(state_value "$STATE_DIR" "$service" deploy.public_ip)"
@@ -184,9 +184,9 @@ assert_trustee_guest_tng_28() {
   }
   chmod 0600 "$key"
   wait_for_ssh "$host" "$key" 300
-  check="set -euo pipefail; rpm_nevra=\$(rpm -q trusted-network-gateway); test \"\$rpm_nevra\" = trusted-network-gateway-2.9.2-1.al8.x86_64; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); test \"\$tng_version\" = 'tng 2.9.2'; jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; curl -fsS http://127.0.0.1:50000/status/ >/dev/null; printf 'tng_rpm=%s\\ntng_version=%s\\ntng_config_schema=2.9.2\\n' \"\$rpm_nevra\" \"\$tng_version\""
+  check="set -euo pipefail; tng_sha=\$(sha256sum /usr/bin/tng | cut -d\  -f1); test \"\$tng_sha\" = e40bcd657d11abbc1ec86dc1d62f5f272466d0eb7a84c6cfae2908426e766ad8; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); test \"\$tng_version\" = 'tng 2.13.0'; jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; curl -fsS http://127.0.0.1:50000/status/ >/dev/null; printf 'tng_sha256=%s\\ntng_version=%s\\ntng_config_schema=2.13.0\\n' \"\$tng_sha\" \"\$tng_version\""
 
-  record_cmd "ssh $service '<assert Trustee guest TNG 2.8 config>'"
+  record_cmd "ssh $service '<assert Trustee guest TNG 2.13 config>'"
   ssh_guest "$key" "$host" "$check" >"$output"
   record_file_as_block "$service Trustee guest TNG runtime:" "$output" text
 }
@@ -561,8 +561,8 @@ run_case() {
   codex_generation_two="$(state_value "$STATE_DIR" codex mesh_generation)"
   ((openclaw_generation_two > openclaw_generation_one))
   [[ "$openclaw_generation_two" == "$codex_generation_two" ]]
-  assert_trustee_guest_tng_28 openclaw
-  assert_trustee_guest_tng_28 codex
+  assert_trustee_guest_tng openclaw
+  assert_trustee_guest_tng codex
 
   run_openclaw_conversation initial
   run_codex_conversation

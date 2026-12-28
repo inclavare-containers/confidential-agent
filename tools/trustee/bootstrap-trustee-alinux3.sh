@@ -10,9 +10,14 @@ if ((EUID != 0)); then
   exit 1
 fi
 
+rpm_file="$(mktemp --suffix=.rpm)"
+trap 'rm -f "$rpm_file"' EXIT
+url=https://github.com/openanolis/trustee/releases/download/v1.11.4/trustee-1.11.4-1.al8.x86_64.rpm
+curl --fail --location --retry 3 --output "$rpm_file" "$url"
+echo "b2275e81fbd6efda07a2a66974d6353c4d4693c200d382cfae9c1f0c15e6db7f  $rpm_file" | sha256sum -c -
 install_ok=0
 for attempt in 1 2 3; do
-  if yum install -y trustee jq; then
+  if yum install -y "$rpm_file" jq; then
     install_ok=1
     break
   fi

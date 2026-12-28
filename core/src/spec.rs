@@ -1065,7 +1065,7 @@ fn validate_https_url(field: &str, value: &str) -> Result<()> {
 
 // Match Shelter's V1 image sizing: short K/M/G/T units are decimal; complete
 // IEC units are binary. Round upward only when converting bytes to cloud GiB.
-fn configured_image_disk_gb(input: &str) -> Result<u32> {
+pub fn image_disk_bytes(input: &str) -> Result<u128> {
     let value = input.trim();
     let split = value
         .find(|character: char| !(character.is_ascii_digit() || character == '.'))
@@ -1106,6 +1106,11 @@ fn configured_image_disk_gb(input: &str) -> Result<u32> {
         .context("build.resize is too large")?
         / denominator;
     anyhow::ensure!(bytes > 0, "build.resize must be greater than zero");
+    Ok(bytes)
+}
+
+fn configured_image_disk_gb(input: &str) -> Result<u32> {
+    let bytes = image_disk_bytes(input)?;
     let gib = 1_024_u128.pow(3);
     let size = bytes
         .checked_add(gib - 1)

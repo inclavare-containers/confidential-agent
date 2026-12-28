@@ -92,6 +92,11 @@ pub(super) fn prepare_guest_assets(cli: &Cli, guest_staging_dir: &Path) -> Resul
             executable: false,
         });
     }
+    extra_files.push(GuestFileAsset {
+        source: stage_native_tool_asset(cli, guest_staging_dir, "tng", "tng", 0o755)?,
+        destination: "/usr/bin/tng".into(),
+        executable: true,
+    });
     let staged_cosign = stage_native_tool_asset(cli, guest_staging_dir, "cosign", "cosign", 0o755)?;
     extra_files.push(GuestFileAsset {
         source: staged_cosign,
@@ -218,8 +223,7 @@ mod tests {
     #[test]
     fn guest_setup_script_pins_packaged_tng_and_keeps_service_disabled() {
         let script = guest_setup_script();
-        assert!(script.contains("trusted-network-gateway-2.9.2-1.al8.x86_64"));
-        assert!(script.contains("expected_tng_version='tng 2.9.2'"));
+        assert!(script.contains("expected_tng_version='tng 2.13.0'"));
         assert!(!script.contains("/opt/confidential-agent/hack/tng-"));
         assert!(script.contains("/etc/systemd/system-preset/00-confidential-agent-tng.preset"));
         assert!(script.contains("disable trusted-network-gateway.service"));

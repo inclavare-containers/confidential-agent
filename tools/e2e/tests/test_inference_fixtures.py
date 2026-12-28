@@ -122,7 +122,7 @@ class InferenceFixturesTest(unittest.TestCase):
             source = root / 'producer/inference-debug'
             source.mkdir(parents=True)
             payload = {'images': [{'region': 'cn-beijing', 'account_id': 'test'}],
-                       'manifest': {'manifest_digest': 'sha256:' + 'a' * 64}}
+                       'expected': {'manifest_digest': 'sha256:' + 'a' * 64}}
             release = source / 'image-release.json'
             release.write_text(json.dumps(payload))
             (source / 'image-release.sha256').write_text(

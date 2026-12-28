@@ -11,7 +11,7 @@ build:
 
   image_name: cmaas-memory
   resize: 30G
-  packages: [ca-certificates, curl, jq, nodejs, npm, tar, xz]
+  packages: [ca-certificates, curl, jq, libatomic, nodejs, npm, tar, xz]
   scripts: [./install-cmaas.sh]
   variants:
     release:

@@ -1,5 +1,6 @@
 use super::*;
 use confidential_agent_core::peerings::{PeeringEntry, PeeringRole};
+use confidential_agent_core::spec::Qcow2Compression;
 use confidential_agent_core::spec::{AgentSpec, SlbType};
 use std::path::Path;
 
@@ -73,21 +74,13 @@ fn operator_peerings() -> PeeringsFile {
 #[test]
 fn build_config_omits_deploy_by_default() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
-        &spec,
-        &assets(),
-        &ShelterRenderOptions {
-            peerings: operator_peerings(),
-            ..ShelterRenderOptions::default()
-        },
-    )
-    .unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
 
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(config["version"], 1);
+    assert!(config["artifact"].is_mapping());
     assert!(!rendered.contains("from:"));
     assert!(rendered.contains("disk:"));
-    assert!(rendered.contains("size: 30G"));
+    assert_eq!(config["artifact"]["image"]["disk_size"], "30000000000");
     assert!(!rendered.contains("resize:"));
     assert!(!rendered.contains("variants:"));
     assert!(!rendered.contains("deploy:"));
@@ -108,8 +101,6 @@ fn runtime_document_preserves_ca_deployment_without_build_inputs() {
     )
     .unwrap();
     let options = ShelterRenderOptions {
-        local_image_source: Some("/private/build/disk.qcow2".into()),
-        terraform_dir: Some("/private/operator/terraform".into()),
         deploy_resource_name: Some("openclaw-instance-1".into()),
         local_image_import_name: Some("openclaw-import-1".into()),
         deploy_user_data: Some("CA runtime secret-delivery metadata".into()),
@@ -120,23 +111,20 @@ fn runtime_document_preserves_ca_deployment_without_build_inputs() {
     let rendered = render_runtime_config(&spec, &options).unwrap();
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
     let keys = config.as_mapping().unwrap();
-    assert_eq!(keys.len(), 3);
-    assert_eq!(config["version"], 2);
+    assert_eq!(keys.len(), 2);
+    assert!(config.get("version").is_none());
     assert_eq!(config["default_target"], "deploy");
     let target = &config["targets"]["deploy"];
     assert_eq!(target["provider"], "terraform-alicloud");
-    assert_eq!(target["trust"], "verified");
+    assert_eq!(target["tee"], "tdx");
     assert_eq!(target["attestation"], "disabled");
     let deploy = &target["provider_options"];
     assert_eq!(deploy["name"], "openclaw-instance-1");
-    assert_eq!(deploy["cc_mode"], "tdx");
-    assert_eq!(deploy["attestation_authority"], "external");
     assert_eq!(deploy["replicas"], 3);
     assert_eq!(deploy["slb"]["slb_type"], "nlb");
     assert_eq!(deploy["deployer_cidr"], "192.0.2.1/32");
     assert_eq!(deploy["user_data"], "CA runtime secret-delivery metadata");
     assert_eq!(deploy["image"]["name"], "openclaw-import-1");
-    assert_eq!(deploy["image"]["nvme_support"], "supported");
     assert!(deploy["image"]["source"].is_null());
     assert!(deploy["terraform_dir"].is_null());
     assert!(rendered.contains("control_8006_peer_203_0_113_0_24"));
@@ -147,7 +135,7 @@ fn runtime_document_preserves_ca_deployment_without_build_inputs() {
 }
 
 #[test]
-fn signed_release_runtime_uses_same_v2_document_and_explicit_cloud_image() {
+fn signed_release_runtime_uses_same_runtime_document_and_explicit_cloud_image() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
     let options = ShelterRenderOptions {
         cloud_image_id: Some("m-default".into()),
@@ -159,10 +147,9 @@ fn signed_release_runtime_uses_same_v2_document_and_explicit_cloud_image() {
     );
     let rendered = render_image_runtime_target(&spec, &options, Some("m-override")).unwrap();
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(config["version"], 2);
+    assert!(config.get("version").is_none());
     let deploy = &config["targets"]["deploy"]["provider_options"];
     assert_eq!(deploy["image_id"], "m-override");
-    assert_eq!(deploy["attestation_authority"], "external");
     assert!(deploy["image"].is_null());
     assert!(!rendered.contains("m-default"));
     assert!(!rendered.contains("release-runtime-target"));
@@ -180,7 +167,7 @@ fn signed_release_runtime_does_not_fabricate_a_local_image_import() {
 }
 
 #[test]
-fn v1_build_preserves_external_fde_initrd_rekor_and_container_features() {
+fn build_preserves_external_fde_initrd_and_container_features() {
     let spec = AgentSpec::from_yaml(
         &SPEC.replace(
             "  image_name: openclaw-agent\n",
@@ -189,12 +176,13 @@ fn v1_build_preserves_external_fde_initrd_rekor_and_container_features() {
         Path::new("/project"),
     )
     .unwrap();
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(config["version"], 1);
+    assert!(config["artifact"].is_mapping());
+    let config = &config["artifact"];
     assert_eq!(config["container"]["network"], false);
-    assert_eq!(config["container"]["env"]["LOG_LEVEL"], "debug");
-    assert_eq!(config["container"]["working_dir"], "/opt/app");
+    assert_eq!(config["container"]["environment"]["LOG_LEVEL"], "debug");
+    assert_eq!(config["container"]["working_directory"], "/opt/app");
     assert_eq!(config["container"]["mounts"][0]["read_only"], true);
     assert_eq!(config["container"]["mounts"][0]["target"], "/opt/data");
     assert_eq!(config["initrd"]["network"], true);
@@ -204,11 +192,10 @@ fn v1_build_preserves_external_fde_initrd_rekor_and_container_features() {
         .iter()
         .any(|value| value == "/usr/local/bin/confidential-agentd"));
     assert_eq!(
-        config["security"]["disk"]["cryptpilot"]["fde_config_file"],
+        config["security"]["disk"]["fde_config_file"],
         "/build/fde.toml"
     );
-    assert_eq!(config["rekor"]["rv_name"], "measurement.uki.SHA-384");
-    assert!(config["artifact"].is_null());
+    assert!(config["rekor"].is_null());
 }
 
 #[test]
@@ -220,10 +207,8 @@ fn build_config_is_identical_for_challenge_and_trustee_modes() {
     )
     .unwrap();
 
-    let challenge_rendered =
-        render_build_config(&challenge, &assets(), &ShelterRenderOptions::default()).unwrap();
-    let trustee_rendered =
-        render_build_config(&trustee, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let challenge_rendered = render_build_config(&challenge, &assets()).unwrap();
+    let trustee_rendered = render_build_config(&trustee, &assets()).unwrap();
 
     assert_eq!(challenge_rendered, trustee_rendered);
     assert!(!challenge_rendered.contains("user_data"));
@@ -238,12 +223,10 @@ fn deploy_user_data_is_runtime_only_passthrough() {
     .unwrap();
     let runtime = r#"{"kbs_url":"https://trustee.example","schema":"confidential-agent/trustee-runtime/v1","service_id":"openclaw"}"#;
 
-    let build = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
-    let deploy = render_build_config(
+    let build = render_build_config(&spec, &assets()).unwrap();
+    let deploy = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             deploy_user_data: Some(runtime.to_string()),
             ..ShelterRenderOptions::default()
         },
@@ -253,7 +236,7 @@ fn deploy_user_data_is_runtime_only_passthrough() {
     assert!(!build.contains("user_data"));
     let yaml: serde_yaml::Value = serde_yaml::from_str(&deploy).unwrap();
     assert_eq!(
-        yaml["runtime"]["targets"]["deploy"]["provider_options"]["user_data"].as_str(),
+        yaml["targets"]["deploy"]["provider_options"]["user_data"].as_str(),
         Some(runtime)
     );
 }
@@ -261,11 +244,10 @@ fn deploy_user_data_is_runtime_only_passthrough() {
 #[test]
 fn renders_release_shelter_deploy_without_ssh_key_name() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
+    let rendered = render_build_config(&spec, &assets()).unwrap();
+    let runtime = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
         },
@@ -274,7 +256,6 @@ fn renders_release_shelter_deploy_without_ssh_key_name() {
 
     assert!(!rendered.contains("from:"));
     assert!(rendered.contains("disk:"));
-    assert!(rendered.contains("size: 30G"));
     assert!(!rendered.contains("resize:"));
     assert!(!rendered.contains("variants:"));
     assert!(!rendered.contains("name: debug"));
@@ -284,77 +265,62 @@ fn renders_release_shelter_deploy_without_ssh_key_name() {
     assert!(rendered.contains("trustiflux:"));
     assert!(rendered.contains("tng: false"));
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
+    assert_eq!(config["artifact"]["image"]["disk_size"], "30000000000");
     assert!(config.get("tools").is_none());
 
     assert!(rendered.contains("disk:"));
-    assert!(rendered.contains("engine: cryptpilot"));
-    assert!(rendered.contains("cryptpilot:"));
-    assert!(!rendered.contains("disk-crypt:"));
     assert!(rendered.contains("fde_config_file: /build/fde.toml"));
-    let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
+    assert!(!rendered.contains("disk-crypt:"));
     assert_eq!(
-        config["sysconfig"]["network"]["enabled"].as_bool(),
+        config["artifact"]["capabilities"]["network"].as_bool(),
         Some(true)
     );
-    assert_eq!(config["initrd"]["network"].as_bool(), Some(true));
     assert_eq!(
-        config["initrd"]["binaries"],
+        config["artifact"]["initrd"]["network"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        config["artifact"]["initrd"]["binaries"],
         serde_yaml::to_value(vec![
             "/usr/local/bin/confidential-agentd",
             "/usr/bin/confidential-data-hub"
         ])
         .unwrap()
     );
-    assert!(config["initrd"]["modules"].is_null());
-    assert!(!rendered.contains("security_group_ports:"));
-    assert!(!rendered.contains("security_group_allowed_cidr:"));
-    assert!(rendered.contains("backend: terraform"));
-    assert!(!rendered.contains("image_id:"));
-    assert!(rendered.contains("image:"));
-    assert!(rendered.contains("name: openclaw-agent-release"));
-    assert!(rendered.contains("cloud: alicloud"));
-    assert!(rendered.contains("region: cn-beijing"));
-    assert!(rendered.contains("zone_id: cn-beijing-l"));
-    assert!(rendered.contains("cc_mode: tdx"));
-    assert!(!rendered.contains("cc: tdx"));
-    assert!(!rendered.contains("tdx: true"));
-    assert!(rendered.contains("name: control_8006_peer_203_0_113_0_24"));
-    assert!(rendered.contains("port_range: 8006/8006"));
-    assert!(rendered.contains("name: status_8088_peer_203_0_113_0_24"));
-    assert!(rendered.contains("port_range: 8088/8088"));
-    assert!(rendered.contains("name: connect_18789_peer_203_0_113_0_24"));
-    assert!(!rendered.contains("name: mesh_18789"));
-    assert!(!rendered.contains("cidr: vpc"));
+    assert!(config["artifact"]["initrd"]["modules"].is_null());
     assert!(!rendered.contains("openssh-server"));
     assert!(!rendered.contains("sshd.service"));
-    assert!(!rendered.contains("22/22"));
-    assert!(!rendered.contains("ssh_key_name"));
-    assert!(!rendered.contains("backend_port"));
-    assert!(config["deploy"].is_null());
-    let runtime = &config["runtime"];
-    assert_eq!(runtime["profiles"]["ca-attestation"]["trust"], "verified");
-    assert_eq!(
-        runtime["profiles"]["ca-attestation"]["attestation"],
-        "disabled"
-    );
-    assert_eq!(
-        runtime["profiles"]["ca-attestation"]["forbid_fallback"],
-        true
-    );
-    assert_eq!(
-        runtime["targets"]["deploy"]["provider_options"]["cc_mode"],
-        "tdx"
-    );
+    assert!(!rendered.contains("targets:"));
+    let target: serde_yaml::Value = serde_yaml::from_str(&runtime).unwrap();
+    assert_eq!(target["targets"]["deploy"]["tee"], "tdx");
+    assert_eq!(target["targets"]["deploy"]["attestation"], "disabled");
+    assert!(runtime.contains("provider: terraform-alicloud"));
+    assert!(!runtime.contains("image_id:"));
+    assert!(runtime.contains("image:"));
+    assert!(runtime.contains("name: openclaw-agent-release"));
+    assert!(runtime.contains("region: cn-beijing"));
+    assert!(runtime.contains("zone_id: cn-beijing-l"));
+    assert!(runtime.contains("tee: tdx"));
+    assert!(!runtime.contains("cc: tdx"));
+    assert!(!runtime.contains("tdx: true"));
+    assert!(runtime.contains("name: control_8006_peer_203_0_113_0_24"));
+    assert!(runtime.contains("port: 8006/8006"));
+    assert!(runtime.contains("name: status_8088_peer_203_0_113_0_24"));
+    assert!(runtime.contains("port: 8088/8088"));
+    assert!(runtime.contains("name: connect_18789_peer_203_0_113_0_24"));
+    assert!(!runtime.contains("name: mesh_18789"));
+    assert!(!runtime.contains("cidr: vpc"));
+    assert!(!runtime.contains("22/22"));
+    assert!(!runtime.contains("ssh_key_name"));
 }
 
 #[test]
 fn renders_mkosi_build_without_from_or_legacy_variants() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
+    let rendered = render_build_config(&spec, &assets()).unwrap();
+    let runtime = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
         },
@@ -365,25 +331,25 @@ fn renders_mkosi_build_without_from_or_legacy_variants() {
     assert!(!rendered.contains("variants:"));
     assert!(rendered.contains("packages:"));
     assert!(rendered.contains("libtdx-verify"));
-    assert!(rendered.contains("engine: cryptpilot"));
+    assert!(rendered.contains("fde_config_file: /build/fde.toml"));
     assert!(!rendered.contains("disk-crypt:"));
     assert!(rendered.contains("image:"));
-    assert!(rendered.contains("name: openclaw-agent-release"));
+    assert!(runtime.contains("name: openclaw-agent-release"));
 }
 
 #[test]
 fn instance_ssh_preserves_the_server_without_baking_credentials_or_enabling_default_sshd() {
     let mut spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
     spec.service.ssh = true;
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
     let yaml: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
     assert!(rendered.contains("mode: partial"));
     assert!(rendered.contains("openssh-server"));
     assert!(!rendered.contains("ssh_key:"));
     assert!(!rendered.contains("sshd.service"));
-    assert!(rendered.contains("engine: cryptpilot"));
+    assert!(rendered.contains("fde_config_file: /build/fde.toml"));
     assert_eq!(
-        yaml["security"]["disk"]["cryptpilot"]["rootfs"]["integrity"],
+        yaml["artifact"]["security"]["disk"]["rootfs"]["integrity"],
         true
     );
 }
@@ -395,11 +361,10 @@ fn renders_debug_deploy_with_ssh_security_group() {
         Path::new("/project"),
     )
     .unwrap();
-    let rendered = render_build_config(
+    let rendered = render_build_config(&spec, &assets()).unwrap();
+    let runtime = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
         },
@@ -413,9 +378,9 @@ fn renders_debug_deploy_with_ssh_security_group() {
     assert!(rendered.contains("sshd.service"));
     assert!(rendered.contains("ssh_key:"));
     assert!(rendered.contains("/project/secrets/debug_ssh.pub"));
-    assert!(!rendered.contains("image_id:"));
-    assert!(rendered.contains("name: openclaw-agent-debug"));
-    assert!(rendered.contains("22/22"));
+    assert!(!runtime.contains("image_id:"));
+    assert!(runtime.contains("name: openclaw-agent-debug"));
+    assert!(runtime.contains("22/22"));
 }
 
 #[test]
@@ -428,11 +393,9 @@ fn renders_mesh_peer_rules_for_all_service_ports() {
         Path::new("/project"),
     )
     .unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             mesh_peer_cidrs: vec!["39.105.93.168/32".to_string()],
             ..ShelterRenderOptions::default()
         },
@@ -440,7 +403,7 @@ fn renders_mesh_peer_rules_for_all_service_ports() {
     .unwrap();
 
     assert!(rendered.contains("name: mesh_3001_peer_39_105_93_168_32"));
-    assert!(rendered.contains("port_range: 3001/3001"));
+    assert!(rendered.contains("port: 3001/3001"));
     assert!(rendered.contains("cidr: 39.105.93.168/32"));
     assert!(!rendered.contains("cidr: vpc"));
     assert!(!rendered.contains("name: connect_3001"));
@@ -459,11 +422,9 @@ fn renders_peerings_for_agent_card_and_connect_ports() {
         added_at: None,
         added_by: None,
     });
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings,
             ..ShelterRenderOptions::default()
         },
@@ -471,9 +432,9 @@ fn renders_peerings_for_agent_card_and_connect_ports() {
     .unwrap();
 
     assert!(rendered.contains("name: agent_card_8089_peer_198_51_100_10_32"));
-    assert!(rendered.contains("port_range: 8089/8089"));
+    assert!(rendered.contains("port: 8089/8089"));
     assert!(rendered.contains("name: connect_18789_peer_198_51_100_10_32"));
-    assert!(rendered.contains("port_range: 18789/18789"));
+    assert!(rendered.contains("port: 18789/18789"));
     assert!(!rendered.contains("name: mesh_18789_peer_198_51_100_10_32"));
     assert!(rendered.contains("cidr: 198.51.100.10/32"));
 }
@@ -488,17 +449,10 @@ fn renders_public_mesh_peer_cidrs_and_stable_resource_names() {
         Path::new("/project"),
     )
     .unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
-            images_dir: Some(PathBuf::from("/state/services/openclaw/artifacts")),
-            cache_dir: Some(PathBuf::from("/state/services/openclaw/cache")),
             deploy_resource_name: Some("openclaw-20260429201011".to_string()),
-            local_image_source: Some(PathBuf::from(
-                "/var/lib/shelter/images/openclaw-agent/final-debug.qcow2",
-            )),
             local_image_import_name: Some("openclaw-agent-debug-20260429201011".to_string()),
             mesh_peer_cidrs: vec!["39.105.93.168/32".to_string()],
             ..ShelterRenderOptions::default()
@@ -523,13 +477,13 @@ fn renders_gateway_and_guest_setup_without_tng_binary_override() {
     assets.guest_setup_script = Some(PathBuf::from("/build/guest-setup.sh"));
 
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(&spec, &assets, &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets).unwrap();
 
     assert!(rendered.contains("destination: /usr/local/bin/cai-gateway"));
     assert!(rendered.contains("destination: /etc/systemd/system/cai-gateway.service"));
     assert!(rendered.contains("destination: /etc/systemd/system/trusted-network-gateway.service"));
     assert!(!rendered.contains("destination: /opt/confidential-agent/hack/tng-"));
-    assert!(rendered.contains("path: /build/guest-setup.sh"));
+    assert!(rendered.contains("source: /build/guest-setup.sh"));
     assert!(!rendered.contains("destination: /usr/bin/tng"));
     assert!(!rendered.contains("/usr/local/bin/tng"));
     assert!(!rendered.contains("trusted-network-gateway.service.d"));
@@ -550,7 +504,7 @@ fn renders_extra_guest_files_with_destination_and_executable_flag() {
     });
 
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(&spec, &assets, &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets).unwrap();
 
     assert!(rendered.contains("source: /project/files/cai-pep"));
     assert!(rendered.contains("destination: /usr/local/bin/cai-pep"));
@@ -561,23 +515,13 @@ fn renders_extra_guest_files_with_destination_and_executable_flag() {
 }
 
 #[test]
-fn renders_rekor_config_from_attestation() {
-    let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
-
-    assert!(rendered.contains("rekor:"));
-    assert!(rendered.contains("artifact_id: openclaw-agent"));
-    assert!(rendered.contains("slsa_generator:"));
-    assert!(rendered.contains("/project/slsa-generator"));
-    let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(config["rekor"]["rv_name"], "measurement.uki.SHA-384");
-
-    let mut custom = spec;
-    custom.attestation.rekor.as_mut().unwrap().rv_name = Some("custom-bank".to_string());
-    let rendered =
-        render_build_config(&custom, &assets(), &ShelterRenderOptions::default()).unwrap();
-    let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(config["rekor"]["rv_name"], "custom-bank");
+fn keeps_rekor_signing_inputs_out_of_build_document() {
+    let mut spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
+    assert!(!rendered.contains("rekor"));
+    assert!(!rendered.contains("/project/slsa-generator"));
+    spec.attestation.rekor.as_mut().unwrap().rv_name = Some("custom-bank".into());
+    assert_eq!(rendered, render_build_config(&spec, &assets()).unwrap());
 }
 
 #[test]
@@ -610,11 +554,11 @@ resources: {}
     )
     .unwrap();
 
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
 
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
     assert_eq!(
-        config["security"]["disk"]["cryptpilot"]["uki_append_cmdline"],
+        config["artifact"]["security"]["disk"]["uki_append_cmdline"],
         "console=tty0 console=ttyS0,115200n8 swiotlb=4194304,any"
     );
 }
@@ -622,14 +566,9 @@ resources: {}
 #[test]
 fn local_image_import_name_defaults_to_build_id() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
-            local_image_source: Some(PathBuf::from(
-                "/var/lib/shelter/images/openclaw-agent/final-release-202604281803.qcow2",
-            )),
             ..ShelterRenderOptions::default()
         },
     )
@@ -642,12 +581,11 @@ fn local_image_import_name_defaults_to_build_id() {
 #[test]
 fn renders_explicit_rootfs_integrity_for_modern_shelter() {
     // Shelter infers reference-value extraction from
-    // `security.disk.cryptpilot.rootfs.integrity`.
+    // `security.disk.rootfs.integrity`.
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
 
-    assert!(rendered.contains("engine: cryptpilot"));
-    assert!(rendered.contains("cryptpilot:"));
+    assert!(rendered.contains("fde_config_file: /build/fde.toml"));
     assert!(rendered.contains("rootfs:"));
     assert!(rendered.contains("integrity: true"));
     assert!(!rendered.contains("disk-crypt:"));
@@ -657,11 +595,9 @@ fn renders_explicit_rootfs_integrity_for_modern_shelter() {
 #[test]
 fn render_deploy_with_cloud_image_id_omits_local_image_import() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             cloud_image_id: Some("m-2ze123abc".to_string()),
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
@@ -678,11 +614,9 @@ fn render_deploy_with_cloud_image_id_omits_local_image_import() {
 #[test]
 fn render_deploy_without_cloud_image_id_keeps_local_image_import() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
         },
@@ -692,18 +626,24 @@ fn render_deploy_without_cloud_image_id_keeps_local_image_import() {
     let deploy_section = rendered.split("deploy:").nth(1).unwrap();
     assert!(!deploy_section.contains("image_id:"));
     assert!(deploy_section.contains("image:\n"));
-    assert!(deploy_section.contains("nvme_support: supported"));
+    assert!(deploy_section.contains("name: openclaw-agent-release"));
 }
 
 #[test]
 fn build_preserves_signed_repositories_and_runtime_kernel_modules() {
     let yaml = SPEC.replace("  packages:\n", "  repos:\n    - name: epel\n      baseurl: https://mirrors.aliyun.com/epel/8/Everything/$basearch/\n      gpgkey: https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-8\n  packages:\n");
     let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
     let value: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(value["repos"][0]["name"], "epel");
-    assert_eq!(value["repos"][0]["gpgkey"], spec.build.repos[0].gpgkey);
-    assert_eq!(value["kernel"]["modules-policy"], "full");
+    assert_eq!(value["artifact"]["repositories"][0]["name"], "epel");
+    assert_eq!(
+        value["artifact"]["repositories"][0]["gpgkey"],
+        spec.build.repos[0].gpgkey
+    );
+    assert_eq!(
+        value["artifact"]["image"]["kernel"]["modules_policy"],
+        "full"
+    );
     assert!(AgentSpec::from_yaml(
         &yaml.replace("name: epel", "name: 'bad repo'"),
         Path::new("/project")
@@ -755,7 +695,7 @@ fn render_deploy_config_omits_replicas_and_slb_when_single_instance() {
 
     assert_eq!(config.replicas, None);
     assert!(config.slb.is_none());
-    assert!(config.attestation_authority.is_none());
+    assert_eq!(config.instance_type, spec.deploy.instance_type);
 }
 
 #[test]
@@ -768,11 +708,9 @@ fn render_deploy_config_serializes_replicas_and_slb_in_yaml() {
         Path::new("/project"),
     )
     .unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
         },
@@ -789,11 +727,9 @@ fn render_deploy_config_serializes_replicas_and_slb_in_yaml() {
 #[test]
 fn render_deploy_config_omits_replicas_from_yaml_when_single_instance() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let rendered = render_build_config(
+    let rendered = render_runtime_config(
         &spec,
-        &assets(),
         &ShelterRenderOptions {
-            include_deploy: true,
             peerings: operator_peerings(),
             ..ShelterRenderOptions::default()
         },
@@ -826,7 +762,6 @@ fn managed_peer_connect_routes_are_allowed_at_workload_and_load_balancer() {
         added_by: None,
     });
     let options = ShelterRenderOptions {
-        include_deploy: true,
         peerings,
         mesh_peer_cidrs: vec!["192.0.2.17/32".into(), "192.0.2.17/32".into()],
         ..ShelterRenderOptions::default()
@@ -841,7 +776,7 @@ fn managed_peer_connect_routes_are_allowed_at_workload_and_load_balancer() {
         1
     );
     assert!(!allowed.contains(&"198.51.100.99/32".into()));
-    let rendered = render_build_config(&spec, &assets(), &options).unwrap();
+    let rendered = render_runtime_config(&spec, &options).unwrap();
     assert!(rendered.contains("connect_18789_peer_192_0_2_17_32"));
     assert!(!rendered.contains("connect_18789_peer_198_51_100_99_32"));
     assert!(!rendered.contains("status_8088_peer_192_0_2_17_32"));
@@ -853,10 +788,10 @@ fn renders_qcow2_compression_without_a_fixed_disk_size() {
     let mut spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
     spec.build.resize = None;
     spec.build.qcow2_compression = Some(Qcow2Compression::Zlib);
-    let rendered = render_build_config(&spec, &assets(), &ShelterRenderOptions::default()).unwrap();
+    let rendered = render_build_config(&spec, &assets()).unwrap();
     let config: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(config["output"]["qcow2_compression"], "zlib");
-    assert!(config["output"].get("disk_size").is_none());
+    assert_eq!(config["artifact"]["image"]["qcow2_compression"], "zlib");
+    assert!(config["artifact"]["image"].get("disk_size").is_none());
 }
 
 #[test]

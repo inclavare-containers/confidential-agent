@@ -243,7 +243,7 @@ def context_from_env(work_dir):
     default("ROOT_DIR", str(ROOT))
     context["WORK_DIR"] = str(work_dir)
     default("REFERENCE_VALUES", "rekor")
-    default("SLSA_GENERATOR", "/usr/libexec/shelter/slsa/slsa-generator")
+    default("SLSA_GENERATOR", "/usr/libexec/cagent/slsa/slsa-generator")
     default("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
     default("DASHSCOPE_ANTHROPIC_BASE_URL", "https://dashscope.aliyuncs.com/apps/anthropic")
     default("DASHSCOPE_MODEL", PINS["bailian_model"])

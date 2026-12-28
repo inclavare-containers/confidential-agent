@@ -38,6 +38,7 @@ build:
     - kernel-headers
     - kmod
     - make
+    - libatomic
     - nodejs
     - npm
     - openssl3
@@ -98,7 +99,7 @@ attestation:
   reference_values: rekor
   rekor:
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     required: true
 
 a2a:

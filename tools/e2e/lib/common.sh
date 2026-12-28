@@ -32,7 +32,7 @@ default_tdx_instance_type() {
 
 ZONE_ID="${E2E_ZONE_ID:-$(default_tdx_zone_id "$REGION")}"
 DEFAULT_INSTANCE_TYPE="${E2E_INSTANCE_TYPE:-$(default_tdx_instance_type "$REGION")}"
-SLSA_GENERATOR="${E2E_SLSA_GENERATOR:-/usr/libexec/shelter/slsa/slsa-generator}"
+SLSA_GENERATOR="${E2E_SLSA_GENERATOR:-/usr/libexec/cagent/slsa/slsa-generator}"
 DESTROY_ON_SUCCESS="${E2E_DESTROY_ON_SUCCESS:-1}"
 DESTROY_ON_FAILURE="${E2E_DESTROY_ON_FAILURE:-1}"
 SHELTER_DIR="${E2E_SHELTER_DIR:-/root/shelter-rs}"
