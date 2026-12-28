@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 from cloud_case import Case, ROOT, copy_release_fixture, run, write_json
-from render_case import configure_repositories
+from render_case import SLSA_GENERATOR, configure_repositories
 
 # Inference has its own producer; all-in-one consumers need only this image.
 REQUIRED_PUBLICATIONS = {("allinone-builder", "release"), ("allinone-hardened-builder", "release")}
@@ -30,7 +30,7 @@ def allinone_spec(case, cosign, resume=False, *, hardened=False):
     case.command("init-" + service, "init", "--stage", "build", "--non-interactive",
                  "--service-id", service,
                  "--output-dir", case.work / "init", "--region", case.region,
-                 "--reference-values", "rekor", "--cosign-key", cosign)
+                 "--reference-values", "rekor", "--cosign-key", cosign, "--slsa-generator", SLSA_GENERATOR)
     configure_repositories(spec)
     if hardened:
         contents, count = re.subn(r"(?m)^  ssh: true$", "  ssh: false", spec.read_text())

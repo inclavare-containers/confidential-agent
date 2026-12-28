@@ -1179,7 +1179,7 @@ fn default_a2a_interface_path() -> String {
 }
 
 fn default_slsa_generator() -> PathBuf {
-    PathBuf::from("tools/slsa/slsa-generator")
+    PathBuf::from("/usr/libexec/cagent/slsa/slsa-generator")
 }
 
 fn default_true() -> bool {

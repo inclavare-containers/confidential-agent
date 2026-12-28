@@ -14,6 +14,7 @@ from rekor_fixture import rekor_url
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = ROOT / "tools" / "e2e" / "cases"
+SLSA_GENERATOR = os.environ.get("E2E_SLSA_GENERATOR", "/usr/libexec/cagent/slsa/slsa-generator")
 PINS = json.loads((ROOT / "software-versions.json").read_text())
 
 
@@ -243,7 +244,7 @@ def context_from_env(work_dir):
     default("ROOT_DIR", str(ROOT))
     context["WORK_DIR"] = str(work_dir)
     default("REFERENCE_VALUES", "rekor")
-    default("SLSA_GENERATOR", "/usr/libexec/cagent/slsa/slsa-generator")
+    default("SLSA_GENERATOR", SLSA_GENERATOR)
     default("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
     default("DASHSCOPE_ANTHROPIC_BASE_URL", "https://dashscope.aliyuncs.com/apps/anthropic")
     default("DASHSCOPE_MODEL", PINS["bailian_model"])

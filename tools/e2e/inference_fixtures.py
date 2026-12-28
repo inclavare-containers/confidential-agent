@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cloud_case import Case, copy_release_fixture, run, write_json
 from publish_fixtures import cleanup as cleanup_publications, publish_variant, resume_producer, verify_resumable_build
-from render_case import configure_repositories
+from render_case import SLSA_GENERATOR, configure_repositories
 
 MODEL = "Qwen3.8-27B"
 
@@ -92,7 +92,7 @@ def main():
                              "--region", case.region, "--zone-id", os.environ.get("E2E_GPU_ZONE_ID", "cn-beijing-l"),
                              "--vllm-build-variants", "debug", "--model-key-file", key,
                              "--oss-bucket", bucket, "--reference-values", "rekor", "--cosign-key", cosign,
-                             "--vllm-served-model-name", MODEL)
+                             "--slsa-generator", SLSA_GENERATOR, "--vllm-served-model-name", MODEL)
             spec = case.work / "init/vllm-inference/vllm-inference.yaml"
             if not args.resume:
                 configure_repositories(spec)
