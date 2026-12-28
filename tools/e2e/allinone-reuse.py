@@ -699,7 +699,8 @@ def reboot(consumer, aliyun):
     cryptpilot_boot_evidence(consumer, "first-boot", before, console, require_resize=True)
     endpoints = consumer.directory_ports("endpoints-before-reboot")
     marker = secrets.token_hex(32)
-    consumer.ssh("persistent-write", "printf '%s\\n' " + shlex.quote(marker) + " > /opt/data/allinone/reboot-marker; sync")
+    marker_file = "/opt/data/allinone/reboot-marker"
+    consumer.ssh("persistent-write", f"printf '%s\\n' {shlex.quote(marker)} > {marker_file} && sync -f {marker_file}")
     state = json.loads((consumer.directory / "state.json").read_text())
     cloud = state["deploy"]
     region = consumer.spec["deploy"]["region"]
@@ -717,7 +718,7 @@ def reboot(consumer, aliyun):
         if result.returncode == 0 and result.stdout.strip() != before:
             after = result.stdout.strip()
             assert after, "guest boot ID is empty after reboot"
-            consumer.ssh("persistent-after", "grep -Fx " + shlex.quote(marker) + " /opt/data/allinone/reboot-marker")
+            consumer.ssh("persistent-after", f"grep -Fx {shlex.quote(marker)} {marker_file}")
             consumer.ssh("runtime-after", "systemctl is-active cai-allinone.service cai-ssh.service")
             console = capture_boot_console(consumer, aliyun, "reboot-console", after)
             cryptpilot_boot_evidence(consumer, "reboot", after, console)
