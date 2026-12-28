@@ -88,27 +88,38 @@ git_fetch_with_fallback() {
     git_with_timeout -C "$dir" fetch --no-tags --filter=blob:none "$@" origin "$ref"
 }
 
+is_hermes_release() {
+    [[ "$HERMES_BRANCH" == main && "$HERMES_COMMIT" == "$(ca_software_version hermes)" ]]
+}
+
 clone_hermes_source() {
     local primary="$REPO_URL"
     local fallback
+    local args=(clone --depth 1 --single-branch --no-checkout)
+    if is_hermes_release; then
+        args+=(--branch "$(ca_software_version hermes_release)")
+    else
+        args+=(--no-tags --filter=blob:none --branch "$HERMES_BRANCH")
+    fi
 
     rm -rf "$HERMES_INSTALL_DIR"
     install -d -m 0755 "$(dirname "$HERMES_INSTALL_DIR")"
 
-    # Fetch the tip first, then acquire the pinned ancestry before checkout.
-    # Downloading all historical trees up front makes a fresh install fragile
-    # on slow routes even when the requested source revision is already known.
-    if git_with_timeout clone --no-tags --filter=blob:none --depth 1 --single-branch --no-checkout --branch "$HERMES_BRANCH" "$primary" "$HERMES_INSTALL_DIR"; then
+    if git_with_timeout "${args[@]}" "$primary" "$HERMES_INSTALL_DIR"; then
         return 0
     fi
 
     fallback="$(github_proxy_url "$primary")"
     echo "Direct GitHub clone failed for ${REPO_PATH}; retrying via ${fallback}" >&2
     rm -rf "$HERMES_INSTALL_DIR"
-    git_with_timeout clone --no-tags --filter=blob:none --depth 1 --single-branch --no-checkout --branch "$HERMES_BRANCH" "$fallback" "$HERMES_INSTALL_DIR"
+    git_with_timeout "${args[@]}" "$fallback" "$HERMES_INSTALL_DIR"
 }
 
 pin_hermes_commit() {
+    if is_hermes_release; then
+        git -C "$HERMES_INSTALL_DIR" checkout --detach "$HERMES_COMMIT"
+        return
+    fi
     local checkout=(checkout "$HERMES_BRANCH")
     if [[ -n "$HERMES_COMMIT" ]]; then
         git_fetch_with_fallback "$HERMES_INSTALL_DIR" "$HERMES_COMMIT" --depth 1 || return 1
