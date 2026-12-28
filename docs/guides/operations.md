@@ -58,8 +58,8 @@ confidential-agent ssh <service-id> -- cai-pep attest collect-and-verify \
 ```bash
 find ~/.confidential-agent -name '*.rekor-meta.json' -print      # 找到本次构建的 log index
 LOG_INDEX="<log index>"
-/usr/libexec/shelter/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
-/usr/libexec/shelter/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev
+/usr/libexec/cagent/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
+/usr/libexec/cagent/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev
 ```
 
 `verify` 输出的 Computed Root Hash 与 Expected Root Hash 相同时，说明包含性证明（inclusion proof）通过。`loginfo` 首次运行会保存检查点，之后再次运行才能验证新旧检查点之间的一致性。

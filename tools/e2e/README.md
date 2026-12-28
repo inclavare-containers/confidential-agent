@@ -207,22 +207,24 @@ that URL through `trustee-gateway.service`.
 
 ### Clean ECS build host
 
-Use a new Alibaba Cloud Linux 3 system image and copy only the CA source tree
-and the single Shelter RPM in `hack/`. Do not copy a workstation's Cargo cache,
-package cache, built CA binaries, container images, or prebuilt guest images.
-Run the normal installer, then repeat it to check idempotency:
+Use a new Alibaba Cloud Linux 3 system image, the matching cagent source
+tree and the release directory containing the verified cagent and Shelter RPMs.
+Install both packages from that directory and repeat the installation to check
+idempotency. Keep host caches, container images and prebuilt guest disks off
+the new host.
 
 ```bash
-one-click/install.sh install-only --non-interactive --yes --skip-host-openclaw
+bash "$RELEASE_DIR/install-rpm.sh" --from-dir "$RELEASE_DIR"
+bash "$RELEASE_DIR/install-rpm.sh" --from-dir "$RELEASE_DIR"
 tools/e2e/prepare-host.sh
-rpm -V shelter cryptpilot-fde-host
+rpm -V cagent shelter
 hack/check-shelter.sh /usr/bin/shelter
 ```
 
-The Shelter RPM bundles the Cryptpilot guest pinned in its `PKGINFO`; check that
-metadata for the source commit and any pending upstream fix. Its host tool and
-convert/enhance scripts are installed from the system package repository through
-the `cryptpilot-fde-host` dependency.
+Shelter bundles the matching Cryptpilot host tools in
+`/usr/libexec/shelter/bin` and the guest binary in
+`/usr/libexec/shelter/cryptpilot-fde-guest`. Its source and digest are in
+`/usr/share/doc/shelter/cryptpilot-fde-guest/PKGINFO`.
 
 For the real cloud matrix, use the newly installed CA executables under
 `/usr/bin` (RPM) or `/usr/local/bin` (source install), set `E2E_SKIP_CARGO_BUILD=1`, `E2E_SKIP_SHELTER_INSTALL=1`,

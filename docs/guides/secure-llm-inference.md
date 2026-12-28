@@ -433,7 +433,7 @@ Created entry at index 1205944956, available at: https://rekor.sigstore.dev/api/
 
 ```bash
 LOG_INDEX="<本次构建的 log index>" # 从本次上传日志或 Rekor metadata 读取，不能使用上面的示例值
-/usr/libexec/shelter/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
+/usr/libexec/cagent/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
 ```
 
 如果输出中包含两段相同的 hash 值，则说明验证成功：
@@ -446,7 +446,7 @@ Expected Root Hash: 1291abcee27148a4c00241ba8719f798ce060e8a5ccc8b18249017c25c6d
 验证一致性（consistency proof），确保 Rekor 上存储的参考值条目没有被删改：
 
 ```bash
-/usr/libexec/shelter/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev
+/usr/libexec/cagent/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev
 ```
 
 首次运行保存当前日志检查点；保留本地检查点后再次运行，才能验证新旧检查点之间的一致性。首次输出成功不能单独证明跨检查点一致性。
