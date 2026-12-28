@@ -1007,7 +1007,7 @@ capture_service_console() {
   local label="$3"
   [[ -n "$result_path" && -s "$result_path" ]] || return 0
   local instance_id
-  instance_id="$(jq -r '.deploy.instance_id // .deploy.outputs.instance_id // empty' "$result_path")"
+  instance_id="$(jq -r '.deploy.outputs.instance_id.value // empty' "$result_path")"
   [[ -n "$instance_id" ]] || return 0
   local json_out="$WORK_DIR/$service-console-$label.json"
   local text_out="$WORK_DIR/$service-console-$label.txt"
