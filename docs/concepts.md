@@ -54,7 +54,7 @@ flowchart LR
 | 术语 | 含义 |
 |---|---|
 | **AppSpec** | 一份 `schema: confidential-agent/v1` 的 YAML，声明服务、镜像构建、部署位置、远程证明方式和运行时资源。是 CLI 的主要输入。字段参考见 [AppSpec 参考](reference/appspec.md)。源码中的类型名为 `AgentSpec`。 |
-| **Shelter** | CA 依赖的上游镜像构建与云部署工具（[inclavare-containers/shelter](https://github.com/inclavare-containers/shelter)）。CA 把 AppSpec 渲染成 Shelter 配置，由 Shelter 调用 mkosi 构建镜像、调用 Terraform 创建云资源。 |
+| **Shelter** | CA 依赖的上游镜像构建与云部署工具（[inclavare-containers/shelter](https://github.com/inclavare-containers/shelter)）。CA 把 AppSpec 渲染成 Shelter 配置，由 Shelter 构建镜像并调用 Terraform 创建云资源。 |
 | **UKI** | Unified Kernel Image。内核、initrd 和启动参数打包成一个可度量文件，它的 SHA-384 就是远程证明时比对的核心度量值。 |
 | **dm-verity / 全盘加密** | 根文件系统只读并受 dm-verity 完整性保护；可写层由 CryptPilot（LUKS2）加密，密钥只在远程证明通过后下发。 |
 | **镜像变体（variant）** | `release`：生产镜像，没有构建期 SSH 后门。`debug`：开发排障镜像，内置构建期 SSH 公钥。 |

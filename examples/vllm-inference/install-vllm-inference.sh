@@ -11,12 +11,6 @@ CUDA_TOOLKIT_VERSION="${OPENCLAW_VLLM_CUDA_TOOLKIT_VERSION:-13.0.1}"
 CUDA_BUNDLED_DRIVER_VERSION="${OPENCLAW_VLLM_CUDA_BUNDLED_DRIVER_VERSION:-580.82.07}"
 CUDA_TOOLKIT_URL="${OPENCLAW_VLLM_CUDA_TOOLKIT_URL:-https://developer.download.nvidia.cn/compute/cuda/${CUDA_TOOLKIT_VERSION}/local_installers/cuda_${CUDA_TOOLKIT_VERSION}_${CUDA_BUNDLED_DRIVER_VERSION}_linux.run}"
 export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
-BUILD_POSTINSTALL_MARKER=/var/lib/cai/vllm-inference/build-postinstall.done
-
-if [[ -f "$BUILD_POSTINSTALL_MARKER" ]]; then
-  echo "vLLM inference build postinstall already completed; skipping repeated mkosi postinstall pass"
-  exit 0
-fi
 
 ensure_build_dependencies() {
   local missing=()
@@ -465,6 +459,3 @@ UNIT
 systemctl daemon-reload || true
 systemctl enable cai-nvidia-cc-bootstrap.service nvidia-persistenced.service \
   cai-s3fs.service cai-gocryptfs.service cai-vllm.service
-
-install -d -m 0755 "$(dirname "$BUILD_POSTINSTALL_MARKER")"
-touch "$BUILD_POSTINSTALL_MARKER"

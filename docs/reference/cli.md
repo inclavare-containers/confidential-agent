@@ -7,6 +7,7 @@
 | 参数 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
 | `--state-dir` | — | `~/.confidential-agent` | 状态目录。同一套环境的所有命令必须使用相同值 |
+| `--build-backend` | `CA_BUILD_BACKEND` | `docker` | 全功能版构建和深检后端，设为 `native` 可用本机工具 |
 | `--tools-dir` | `CA_TOOLS_DIR` | `/usr/libexec/cagent/bin` | 原生工具目录，找不到时回退到 `PATH` |
 
 `confidential-agent --version` 或 `confidential-agent version` 打印版本号。顶层 `--help` 标题会显示安装形态（`full` / `deploy-only`）。
@@ -20,7 +21,7 @@
 | 准备 | `init [<app>] [--stage build\|deploy]` | 生成共享镜像构建配置或应用实例配置 |
 | | `key generate-cosign` | 生成 Rekor 签名密钥对 |
 | 镜像 | `build` | 本地构建镜像（仅全功能版） |
-| | `image export \| publish \| resolve \| list \| rm \| unpublish \| prune` | 镜像描述导出、导入 ECS、查询与清理 |
+| | `image verify \| export \| publish \| resolve \| list \| rm \| unpublish \| prune` | 镜像描述导出、导入 ECS、查询与清理 |
 | 部署 | `deploy` | 创建实例并完成证明与资源注入 |
 | | `inject` | 向已有实例重新注入资源，恢复重启后的 challenge 实例 |
 | 访问 | `connect` / `connect start` / `connect stop` | 本地可信隧道 |
@@ -79,7 +80,8 @@ confidential-agent key generate-cosign --output-key-prefix ./cosign [--force]   
 ## 镜像
 
 ```bash
-confidential-agent build --spec build.yaml
+confidential-agent build --spec build.yaml [--build-backend docker|native]
+confidential-agent image verify <artifact-manifest.json>
 confidential-agent image export <builder> --output image-release.json [--image-id ID --region R] [--variant V]
 confidential-agent image publish <builder> --spec build.yaml [--region R] [--variant V] [--output published.json] [--no-wait]
 confidential-agent image publish --artifact DIR --image-release FILE --release-digest sha256:... --region R [--verify-disk] [--output published.json]
@@ -92,6 +94,7 @@ confidential-agent image prune [--dry-run] [--all]
 
 | 命令 | 说明 |
 |---|---|
+| `image verify` | 调用 Shelter 校验磁盘、启动材料和产物清单，输出 JSON（全功能版） |
 | `image export` | 导出可移植的镜像描述 `image-release.json`，并打印其摘要 `release_digest`。指定 `--image-id` 时才写入云镜像映射 |
 | `image publish` | 上传 OSS 并导入为 ECS 自定义镜像，按 manifest 摘要、账号和地域记录 `image_id`。`--no-wait` 只创建导入任务；再次运行（不加 `--no-wait`）会等待同一镜像完成 |
 | `image resolve` | 查找当前地域与某个发布描述匹配的可用镜像 |

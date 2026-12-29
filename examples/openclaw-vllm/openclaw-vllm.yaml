@@ -14,6 +14,7 @@ build:
     modules: [ecdh_generic, ecdsa_generic, nvidia]
     prepare: [/usr/bin/nvidia-smi, -pm, '1']
     binaries: [/usr/bin/nvidia-modprobe, /usr/lib64/libnvidia-ml.so.1]
+  qcow2_compression: zlib
   kernel_cmdline_append: swiotlb=4194304,any rd.driver.blacklist=nouveau modprobe.blacklist=nouveau nouveau.modeset=0
   # Reserve space for the model weights as well as the CUDA/vLLM runtime.
   resize: 160G

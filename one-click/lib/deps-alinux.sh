@@ -121,8 +121,9 @@ install_os_dependencies() {
     util-linux
     xz
   )
-  if needs_local_image_build; then
-    common_packages+=(libguestfs-tools-c)
+  if needs_local_image_build && [[ "${CA_BUILD_BACKEND:-docker}" == docker ]] && ! command -v docker >/dev/null; then
+    "$pm" install -y docker
+    systemctl enable --now docker
   fi
   if needs_cargo_build; then
     common_packages+=(

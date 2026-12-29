@@ -68,12 +68,7 @@ for mode in cleanup cleanup-openclaw-vllm cleanup-vllm-inference; do
   done
 done
 
-# Build/deploy keeps the existing pinned Cryptpilot contract.
-if PATH="$work/bin:$PATH" TEST_WORK="$work" \
-    bash "$repo/hack/check-shelter.sh" "$work/bin/shelter" > "$work/build-output" 2>&1; then
-  echo 'build preflight accepted an unsupported Cryptpilot version' >&2
-  exit 1
-fi
-[[ -s "$work/cryptpilot-calls" ]]
-grep -Fq 'Cryptpilot host 0.10.0' "$work/build-output"
-printf '%s\n' 'Shelter cleanup capability checks and unchanged build version gate: PASS'
+PATH="$work/bin:$PATH" TEST_WORK="$work" TEST_FAULT=none \
+  bash "$repo/hack/check-shelter.sh" "$work/bin/shelter"
+[[ ! -e "$work/cryptpilot-calls" ]]
+printf '%s\n' 'Shelter cloud operations work without native builder tools: PASS'

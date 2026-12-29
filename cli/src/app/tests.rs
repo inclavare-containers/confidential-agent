@@ -24,6 +24,7 @@ fn test_cli() -> Cli {
             json: false,
             live: false,
         }),
+        build_backend: crate::cli::BuildBackend::Native,
         shelter_bin: PathBuf::from("shelter"),
         state_dir: PathBuf::from("/work/.confidential-agent"),
         tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),
@@ -792,7 +793,7 @@ fn write_manifest(state_dir: &Path, service_id: &str, build_id: &str) {
 fn test_published_image(build_id: &str, source_sha256: &str) -> PublishedImage {
     PublishedImage {
         account_id: "123456".into(),
-        manifest_digest: String::new(),
+        manifest_digest: format!("sha256:{}", "a".repeat(64)),
         provider: "aliyun".to_string(),
         region: "cn-beijing".to_string(),
         variant: "release".to_string(),
@@ -823,6 +824,10 @@ fn write_build_result(build_result: &Path, build_id: &str, image_path: &Path) {
         build_result,
         serde_json::to_string_pretty(&serde_json::json!({
             "id": build_id,
+            "artifact": {
+                "manifest_sha256":"sha256:test", "manifest_digest":format!("sha256:{}", "a".repeat(64)),
+                "source_sha256": hex_encode(&Sha256::digest(b"image")), "source_size":5,
+            },
             "image_path": image_path,
             "reference_value": null,
             "rekor_value": null
@@ -1072,9 +1077,6 @@ import re
 import sys
 
 args = sys.argv[1:]
-if "plan" in args:
-    print(json.dumps({{"plan": {{"early_boot": {{"binaries": ["/usr/local/bin/confidential-agentd", "/usr/bin/confidential-data-hub"]}}}}}}))
-    sys.exit(0)
 with open("{log}", "a", encoding="utf-8") as fh:
     fh.write(json.dumps(args) + "\n")
 
@@ -1100,6 +1102,8 @@ if "build" in args:
     reference = os.path.join(image_dir, "reference-values.json")
     with open(reference, "w", encoding="utf-8") as fh:
         json.dump({{"measurement.uki.SHA-384": ["a" * 96]}}, fh)
+    with open(os.path.join(image_dir, "artifact-manifest.json"), "w") as fh:
+        json.dump({{"manifest_digest": "sha256:" + "a"*64, "outputs":[{{"role":"disk","path":os.path.basename(image_path),"digest":"sha256:"+"b"*64,"size":5}}]}}, fh)
     print(json.dumps({{"tag": image_id, "image_path": image_path, "reference_value_file": reference}}))
     sys.exit(0)
 
@@ -2995,7 +2999,7 @@ resources: {}
 }
 
 #[test]
-fn mkosi_debug_deploy_stages_authorized_keys() {
+fn debug_deploy_stages_authorized_keys() {
     let temp = tempfile::tempdir().unwrap();
     let paths = context_paths(temp.path(), "openclaw");
     fs::create_dir_all(&paths.secrets_dir).unwrap();
@@ -3021,8 +3025,7 @@ fn mkosi_debug_deploy_stages_authorized_keys() {
         extra_files: Vec::new(),
     };
 
-    stage_mkosi_debug_ssh_authorized_keys(&mut assets, &paths, Some(&debug_ssh.public_key))
-        .unwrap();
+    stage_debug_ssh_authorized_keys(&mut assets, &paths, Some(&debug_ssh.public_key)).unwrap();
 
     assert_eq!(assets.extra_files.len(), 2);
     assert_eq!(
@@ -3044,7 +3047,7 @@ fn mkosi_debug_deploy_stages_authorized_keys() {
 }
 
 #[test]
-fn mkosi_debug_deploy_stages_configured_authorized_keys() {
+fn debug_deploy_stages_configured_authorized_keys() {
     let temp = tempfile::tempdir().unwrap();
     let paths = context_paths(temp.path(), "openclaw");
     fs::create_dir_all(&paths.guest_staging_dir).unwrap();
@@ -3065,7 +3068,7 @@ fn mkosi_debug_deploy_stages_configured_authorized_keys() {
         extra_files: Vec::new(),
     };
 
-    stage_mkosi_debug_ssh_authorized_keys(&mut assets, &paths, Some(&public_key)).unwrap();
+    stage_debug_ssh_authorized_keys(&mut assets, &paths, Some(&public_key)).unwrap();
 
     assert_eq!(assets.extra_files.len(), 2);
     assert_eq!(
@@ -4021,7 +4024,7 @@ resources: {}
     state.phase = "built".to_string();
     state.spec.path = spec.clone();
     state.build.image_path = temp.path().join("missing.qcow2");
-    let source_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let source_sha256 = &hex_encode(&Sha256::digest(b"image"));
     state.build.published.insert(
         "aliyun/cn-beijing/release/build/sha".to_string(),
         test_published_image(&state.build.build_id, source_sha256),
@@ -5007,19 +5010,6 @@ fn no_proxy_with_target_trims_whitespace_in_existing_entries() {
 }
 
 #[test]
-fn build_preflight_rejects_silently_ignored_initrd_binaries() {
-    let config = serde_yaml::from_str("artifact:\n  initrd:\n    binaries: [/usr/local/bin/confidential-agentd, /usr/bin/confidential-data-hub]\n").unwrap();
-    for plan in [
-        serde_json::json!({"plan": {"early_boot": {}}}),
-        serde_json::json!({"plan": {"early_boot": {"binaries": ["/usr/local/bin/confidential-agentd"]}}}),
-    ] {
-        assert!(verify_initrd_binaries_in_plan(&config, &plan).is_err());
-    }
-    let plan = serde_json::json!({"plan": {"early_boot": {"binaries": ["/usr/local/bin/confidential-agentd", "/usr/bin/confidential-data-hub"]}}});
-    verify_initrd_binaries_in_plan(&config, &plan).unwrap();
-}
-
-#[test]
 fn replica_status_checks_every_node_and_reports_partial_failure() {
     let mut state = local_state("openclaw", vec![], vec![]);
     state.deploy.instance_ids = vec!["i-a".into(), "i-b".into()];
@@ -5234,9 +5224,13 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
     let spec = AgentSpec::from_yaml(base_spec, root.path()).unwrap();
     let build = root.path().join("shelter.yaml");
     fs::write(&build, render_build_config(&spec, &assets).unwrap()).unwrap();
-    let mut cli = test_cli();
-    cli.shelter_bin = candidate.clone();
-    verify_shelter_initrd_support(&cli, &build).unwrap();
+    assert!(Command::new(&candidate)
+        .args(["builder", "plan", "-f"])
+        .arg(&build)
+        .output()
+        .unwrap()
+        .status
+        .success());
     let build_before = fs::read(&build).unwrap();
     let work = root.path().join("work");
     let invoke = |args: Vec<OsString>| {
@@ -5434,6 +5428,8 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
 
     // A real pre-allocation rejection creates no identity. Its recorded CA
     // attempt must still be deletable through the managed lifecycle command.
+    let mut cli = test_cli();
+    cli.shelter_bin = candidate;
     cli.state_dir = root.path().into();
     let mut state = local_state("candidate", vec![], vec![]);
     state.phase = "deploying".into();

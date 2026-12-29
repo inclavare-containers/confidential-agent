@@ -650,7 +650,6 @@ install_bundled_shelter_rpm() {
   [[ "$required" != "$installed" ]] || operation=reinstall
   record_cmd "$(cmd_string "$pm" "$operation" -y "$rpm")"
   "$pm" "$operation" -y "$rpm"
-  "$pm" install -y libguestfs-tools-c
 }
 
 ensure_shelter() {

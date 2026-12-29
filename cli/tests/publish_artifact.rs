@@ -90,6 +90,7 @@ impl Fixture {
                 )
                 .unwrap(),
             )
+            .env("CA_BUILD_BACKEND", "native")
             .env("ALICLOUD_ACCESS_KEY", account)
             .env("ALICLOUD_SECRET_KEY", "fixture-secret")
             .env("CA_IMAGE_IMPORT_TIMEOUT_SEC", "5")

@@ -315,7 +315,7 @@ fn renders_release_shelter_deploy_without_ssh_key_name() {
 }
 
 #[test]
-fn renders_mkosi_build_without_from_or_legacy_variants() {
+fn renders_shelter_build_without_from_or_legacy_variants() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
     let rendered = render_build_config(&spec, &assets()).unwrap();
     let runtime = render_runtime_config(

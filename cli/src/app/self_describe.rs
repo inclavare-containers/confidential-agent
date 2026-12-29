@@ -462,7 +462,7 @@ fn spec_schema_json() -> serde_json::Value {
             "image_name": "base Shelter image name",
             "resize": "optional target disk size; rendered as Shelter output.disk_size",
             "container": "optional Shelter OCI workload payload; supports image/archive, mode, runtime, name, pull, command, env, working_dir, and network",
-            "packages": "minimal OS packages installed by Shelter/mkosi",
+            "packages": "minimal OS packages installed by Shelter",
             "files": "host files copied into the guest image",
             "scripts": "controller-local script paths executed inside the guest image build; use relative paths such as ./install-service.sh, not guest target paths such as /tmp/install.sh",
             "variants": "optional release/debug variant map"
@@ -505,7 +505,7 @@ Common optional keys:
 
 Use `confidential-agent spec validate --spec <path> --format json` before build/deploy. Validation checks local file paths, common install-script command/package mismatches, OS package-manager use inside build scripts, and parse error details. If omitted, common commands default to `confidential-agent.yaml` in the current directory.
 
-CA builds the guest rootfs with mkosi. Use `build.container` for an OCI workload image or archive; it is rendered as Shelter `container:` and is not a replacement for the mkosi base image. Keep `build.packages` limited to Alinux/RHEL OS prerequisites and let the target's package manager install application dependencies.
+CA runs Shelter in Docker by default. Select --build-backend native to use host tools. Use `build.container` for an OCI workload image or archive; it is rendered as Shelter `artifact.container` inside the guest. Keep `build.packages` limited to Alinux/RHEL OS prerequisites and let the target's package manager install application dependencies.
 `build.scripts` entries are local script paths from the controller work directory, usually the same file listed in `build.files[].source`; they are not the guest `build.files[].target` path.
 
 For a prebuilt application, use `init <application> --image-release FILE --release-digest sha256:...`. The official GitHub Release index supplies the release digest. First run `image publish --artifact INPUT --image-release FILE --release-digest DIGEST --region REGION` to import the disk into your account. A subsequent instance reuses the available image for that artifact and region. If you already have a suitable ECS image, supply `--image-id` to init or deploy. Local builders can generate the same release description and its digest with `image export SERVICE --output image-release.json`.
@@ -547,7 +547,7 @@ The AppSpec is the contract between the agent migration workflow and the Confide
 
 Prefer copied scripts and structured resource files over ad hoc shell snippets in prompts. Keep secrets out of the image; inject them as resources or secret files during deploy/ops.
 
-CA builds the guest rootfs with mkosi. Use Alinux/RHEL package names, start minimal, and refine after package-manager errors instead of adding optional tools by default.
+CA runs Shelter in Docker by default. Select --build-backend native to use host tools. Use Alinux/RHEL package names, start minimal, and refine after package-manager errors instead of adding optional tools by default.
 "#;
 
 const OPS_DOC: &str = r#"

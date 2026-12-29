@@ -52,7 +52,7 @@ def main():
         parser.exit(1, 'Release build is missing its Rekor evidence\n')
     tag = args.repository + ':v' + index['version']
     oras = Path(os.environ.get('CA_TOOLS_DIR', '/usr/libexec/cagent/bin')) / 'oras'
-    result = json.loads(subprocess.check_output([*command, 'image', 'push', manifest['shelter_build_id'], tag,
+    result = json.loads(subprocess.check_output([*command, 'image', 'push', inspection['manifest_digest'], tag,
                                                  '--oras', oras, '--format', 'json']))
     index['oci_reference'] = SOURCE['oci_repository'] + '@' + result['artifact']['digest']
     (output / 'image-index.json').write_text(json.dumps(index, indent=2) + '\n')

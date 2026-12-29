@@ -42,7 +42,7 @@ Requires:       python3.11
 Build, publish and deploy confidential AI agents with native host tools.
 Includes the CA CLI, guest daemon/gateway/PEP assets, pinned cloud/OCI/signing
 tools, one-click installers, and application examples. Attestation and TNG
-libraries are installed through RPM dependencies. TNG and Rekor are bundled. Docker is not a host dependency. Applications may still use container
+libraries are installed through RPM dependencies. TNG and Rekor are bundled. The default builder uses Docker. Cloud operations do not require it. Applications may use container
 isolation inside their guest.
 
 %prep

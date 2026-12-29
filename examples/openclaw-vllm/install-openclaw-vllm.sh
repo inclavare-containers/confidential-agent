@@ -16,7 +16,6 @@ CUDA_TOOLKIT_VERSION="${OPENCLAW_VLLM_CUDA_TOOLKIT_VERSION:-13.0.1}"
 CUDA_BUNDLED_DRIVER_VERSION="${OPENCLAW_VLLM_CUDA_BUNDLED_DRIVER_VERSION:-580.82.07}"
 CUDA_TOOLKIT_URL="${OPENCLAW_VLLM_CUDA_TOOLKIT_URL:-https://developer.download.nvidia.cn/compute/cuda/${CUDA_TOOLKIT_VERSION}/local_installers/cuda_${CUDA_TOOLKIT_VERSION}_${CUDA_BUNDLED_DRIVER_VERSION}_linux.run}"
 export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
-BUILD_POSTINSTALL_MARKER=/var/lib/cai/openclaw-vllm/build-postinstall.done
 
 ensure_openclaw_runtime_ownership() {
   if ! id -u openclaw >/dev/null 2>&1; then
@@ -29,12 +28,6 @@ ensure_openclaw_runtime_ownership() {
   chmod 0750 /home/openclaw/.openclaw
   chmod 0775 /workspace
 }
-
-if [[ -f "$BUILD_POSTINSTALL_MARKER" ]]; then
-  ensure_openclaw_runtime_ownership
-  echo "OpenClaw vLLM build postinstall already completed; fixed runtime ownership and skipped repeated mkosi postinstall pass"
-  exit 0
-fi
 
 ensure_build_dependencies() {
   local missing=()
@@ -607,6 +600,4 @@ systemctl enable cai-modelscope-fetch.service
 systemctl enable cai-vllm.service
 systemctl enable cai-openclaw-gateway.service
 
-install -d -m 0755 "$(dirname "$BUILD_POSTINSTALL_MARKER")"
-touch "$BUILD_POSTINSTALL_MARKER"
 ensure_openclaw_runtime_ownership

@@ -28,6 +28,7 @@ packaging/build-rpm.sh
 - 产物位于 `target/rpm/RPMS/x86_64/`，SRPM 位于 `target/rpm/SRPMS/`。
 - 源码准备阶段缓存并校验固定版本的 `cosign`、`aliyun`、`ossutil64`、`oras`（清单见 [`packaging/native-tools.tsv`](../../packaging/native-tools.tsv)）。`target/rpm/SOURCES/SHA256SUMS` 记录源码、Cargo vendor 和原生工具归档的摘要；rpmbuild 内部使用 `--locked --offline` 编译和测试。安装后 `/usr/libexec/cagent/SOURCES.tsv` 记录原生工具的版本、URL 和归档摘要（`aliyun`、`oras` 为压缩包摘要）。
 - 输出目录同时包含配套 Shelter RPM、`shelter-rpm.json` 和 `SHA256SUMS`。[`hack/shelter-rpm.json`](../../hack/shelter-rpm.json) 记录 GHCR 仓库、源码提交、RPM 摘要和 payload 摘要。缓存中没有该 RPM 时，[`hack/resolve-shelter-rpm.sh`](../../hack/resolve-shelter-rpm.sh) 会用固定版本的 ORAS 按摘要匿名下载并校验。
+- 配套 Shelter 使用 `rpmbuild -bb --without builder_appliance --with container_builder shelter.spec` 打包。更新时先[重建工具镜像](README.md#构建-shelter-工具镜像)，再用新的镜像摘要编译 CLI。
 - `CAGENT_BUILD_JOBS` 控制并行度，默认 `4`。
 
 CI 中的等价流程是 [`packaging/ci-build.sh`](../../packaging/ci-build.sh)（在固定摘要的 AliLinux 3 容器内构建）和 [`packaging/ci-install-test.sh`](../../packaging/ci-install-test.sh)（全新环境安装验证）。
@@ -38,10 +39,10 @@ CI 中的等价流程是 [`packaging/ci-build.sh`](../../packaging/ci-build.sh)�
 # cagent（仅部署版）
 cargo build --locked --release -p confidential-agent-cli --no-default-features
 # Shelter（在 Shelter 源码树中）
-cargo build --locked --release --bin shelter --no-default-features --features deploy-only
+cargo build --locked --release -p shelter-cloud --bin shelter-deploy
 ```
 
-准备目标平台的原生工具和 Terraform provider 后，用 [`packaging/build-deploy-zip.py`](../../packaging/build-deploy-zip.py) 打包（`python3.11 packaging/build-deploy-zip.py --help` 查看参数）。
+将上一步的 `shelter-deploy` 传给 `--shelter`。准备目标平台的原生工具和 Terraform provider 后，用 [`packaging/build-deploy-zip.py`](../../packaging/build-deploy-zip.py) 打包（`python3.11 packaging/build-deploy-zip.py --help` 查看参数）。
 
 两种 ZIP 和 RPM 可以用 `packaging/collect-release.py --deploy-bundles DIR` 收集到同一个 Release 目录。只更新部署工具时，`packaging/publish-release.py` 的 `--reuse-image-from TAG` 可以沿用已发布的官方镜像及其原始摘要。
 

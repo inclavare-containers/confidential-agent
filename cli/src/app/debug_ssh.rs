@@ -59,7 +59,7 @@ where
 }
 
 #[cfg(any(feature = "full", test))]
-pub(super) fn stage_mkosi_debug_ssh_authorized_keys(
+pub(super) fn stage_debug_ssh_authorized_keys(
     assets: &mut GuestAssets,
     paths: &ContextPaths,
     public_key: Option<&Path>,

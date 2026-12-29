@@ -53,7 +53,7 @@ class PublisherResumeTest(unittest.TestCase):
             result.parent.mkdir(parents=True)
             result.write_text(json.dumps({'image_path': str(directory / 'disk.qcow2')}))
             self.manifest['variants'][variant] = {'build_result': str(result)}
-        self.case = SimpleNamespace(state=root / 'state', work=root, checks={},
+        self.case = SimpleNamespace(ca='ca', state=root / 'state', work=root, checks={},
                                     local_state=lambda service: json.loads((self.directory / 'state.json').read_text()))
         self.save()
 

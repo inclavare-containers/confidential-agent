@@ -1,7 +1,7 @@
 # Hermes Agent
 
-This example builds a regular mkosi image for Hermes Agent on port `8642`.
-During the mkosi post-install step, it clones the official Hermes Agent source
+This example builds a regular Shelter image for Hermes Agent on port `8642`.
+During the Shelter post-install step, it clones the official Hermes Agent source
 with GitHub fallback and runs the official installer with `--skip-browser`,
 `--skip-setup`, and `--non-interactive`. At runtime,
 `cai-hermes-agent.service` starts `/usr/local/bin/hermes gateway run` as the

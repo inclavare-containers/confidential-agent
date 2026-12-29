@@ -180,7 +180,7 @@ def copy_layout(reference, release, work, oras):
 
 
 def verify_artifact(shelter, artifact, manifest_digest, verify_disk, metadata):
-    command = [shelter, 'image', 'verify', artifact / 'artifact-manifest.json', '--format', 'json']
+    command = [os.environ.get('CA_BIN', 'confidential-agent'), 'image', 'verify', artifact / 'artifact-manifest.json']
     if not verify_disk:
         command = [shelter, 'cloud', 'image', 'verify', artifact / 'artifact-manifest.json',
                    '--release', metadata['image_release'], '--release-digest', metadata['release_digest']]
@@ -248,7 +248,6 @@ def main():
             'confidential-agent', 'image', 'publish', '--artifact', str(artifact),
             '--image-release', metadata['image_release'], '--release-digest', metadata['release_digest'],
             '--region', args.region,
-            *(['--verify-disk'] if args.verify_disk else []),
         ]))
 
 

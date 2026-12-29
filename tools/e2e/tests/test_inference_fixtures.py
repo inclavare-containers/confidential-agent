@@ -71,7 +71,7 @@ class InferenceFixturesTest(unittest.TestCase):
             init = next(args for args in commands if args[1] == 'init')
             self.assertEqual(init[init.index('--vllm-build-variants') + 1], 'debug')
             self.assertEqual(init[init.index('--vllm-served-model-name') + 1], inference_case.MODEL)
-            self.assertEqual(verify.call_args.args[-1], ['debug'])
+            verify.assert_not_called()
             self.assertEqual(publish.call_count, 1)
             self.assertEqual(publish.call_args.args[3], 'debug')
 

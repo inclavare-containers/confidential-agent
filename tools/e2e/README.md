@@ -25,7 +25,7 @@ Cases:
 | `openclaw-vllm-release` | 手动选择的独立 release 回归，通过证明状态和受保护入口验证真实推理，确认未启用 debug SSH；自动完整矩阵仅构建此入口的 debug 变体。 |
 | `cmaas` | CMaaS 是主 MCP E2E：自然语言 agent 经 gateway 调用 memory MCP tools，验证 MCP audit 链、虚拟 MCP audit tools、TEE evidence 绑定、TNG 2.13.0 builtin policy 的 deny/recovery 负例、非 TEE baseline rejection 和 snapshot confidentiality；不通过 host connect 直连 MCP `mcp_ports`。 |
 | `trustee-duo` | 同一 state/Trustee 下部署 OpenClaw Bailian 与 Codex Bailian，覆盖真实对话、同步/状态、无 CLI 重注入的 reboot 恢复、Trustee fail-closed、逐个销毁与最终清理。 |
-| `hermes-agent` | `init hermes` 生成的普通 mkosi 路径：构建期通过官方 installer 从 Hermes 源码安装，运行期通过 `cai-hermes-agent.service` 启动，并覆盖资源注入、deploy、connect、health/chat probe 和失败诊断。 |
+| `hermes-agent` | `init hermes` 生成的Shelter 构建路径：构建期通过官方 installer 从 Hermes 源码安装，运行期通过 `cai-hermes-agent.service` 启动，并覆盖资源注入、deploy、connect、health/chat probe 和失败诊断。 |
 | `claude-code` | Claude Code CLI on Bailian qwen4-max through the Anthropic-compatible endpoint, with SSH chat and TDX skill probes. |
 | `codex` | Codex CLI on Bailian qwen4-max through Responses API, with SSH chat, TDX skill, and TNG-protected app-server remote probes. |
 | `cli-command-matrix` | Local CLI branch matrix plus an optional real-cloud publish/deploy lane when `E2E_MATRIX_REAL_CLOUD=1`. |
@@ -77,9 +77,9 @@ The build phase must not read `peerings.yaml` and must not render Shelter runtim
 
 CMaaS is the exception to the host `connect start` probe pattern. Its MCP port is `mcp_ports ⊆ mesh_ports`, so the E2E probe runs from the peer agent inside the confidential mesh and also asserts that `connect --render-only --service cmaas` fails. The test must not expose or probe MCP `mcp_ports` through host connect.
 
-The scripts do not unset proxy variables internally. If your host needs a proxy for external model APIs while image builds (mkosi/DNF package repositories) and cloud deployment must connect directly, use the outer `env -u ...` wrapper shown above for full E2E runs.
+The scripts do not unset proxy variables internally. If your host needs a proxy for external model APIs while image builds (Shelter/DNF package repositories) and cloud deployment must connect directly, use the outer `env -u ...` wrapper shown above for full E2E runs.
 
-Host prerequisites include the cagent/Shelter RPMs, `python3.11`, `jq`, `openssl`, and `ssh`. Add `/usr/libexec/cagent/bin` to PATH for native `aliyun` and signing tools. Cargo is only needed when building CA from source; Docker is not required for the standard image build/deploy flow. OpenClaw gateway probes additionally need the host `node` and `openclaw` clients. Explicit OCI-source cases may require Podman. `rekor-cli` is shared with the Shelter RPM.
+Host prerequisites include the cagent/Shelter RPMs, `python3.11`, `jq`, `openssl`, and `ssh`. Add `/usr/libexec/cagent/bin` to PATH for native `aliyun` and signing tools. Cargo is only needed when building CA from source. Local builds and disk inspection use Docker by default. For native builds install the Shelter builder dependencies and set `CA_BUILD_BACKEND=native`. Deployment of published images does not use Docker. OpenClaw gateway probes additionally need the host `node` and `openclaw` clients. Native OCI-source builds also require Podman.
 The Trustee case also requires `setsid` and `terraform`. Both suite and standalone case entrypoints add the normal Shelter RPM's `/usr/libexec/shelter/bin` directory to the tool search path, so its packaged Terraform can satisfy this requirement. Timed-out deployments are stopped as a process group so Shelter/Terraform descendants cannot hold deployment locks during cleanup.
 OpenClaw token probes use separate client state for valid and invalid credentials
 and check the JSON RPC authentication result. A reachable WebSocket or a zero
@@ -141,7 +141,7 @@ Artifacts:
 - Init-covered cases write the real `confidential-agent init` output under the work dir and run the generated AppSpec directly.
 - Legacy non-init cases may still keep checked-in templates under `tools/e2e/cases/<case>/templates/`.
 
-All CA image builds use mkosi. The runner verifies Shelter `initrd.binaries` support and records the selected binary SHA256. Cleanup failures make the case fail. Use fresh work/state directories when validating a Shelter upgrade; do not reuse old build artifacts.
+The runner records the selected Shelter binary SHA256. Resuming a shared producer runs `image verify` on each existing artifact before publication. Cleanup failures make the case fail. Use fresh work/state directories when validating a Shelter upgrade; do not reuse old build artifacts.
 
 ### Shared-image consumers
 

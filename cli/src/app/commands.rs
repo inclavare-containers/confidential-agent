@@ -86,7 +86,6 @@ pub(super) fn cmd_build(cli: &Cli, args: &BuildArgs) -> Result<()> {
                 preparation_dir: Some(preparation_dir.clone()),
                 build_id: Some(build_id),
                 image_variant: Some(variant.clone()),
-                resolve_container_images: !args.render_only,
                 deploy_names: Some(DeployNames::new(&variant_spec)),
                 ..PrepareOptions::default()
             },
@@ -94,7 +93,6 @@ pub(super) fn cmd_build(cli: &Cli, args: &BuildArgs) -> Result<()> {
         let prepared_manifest = read_build_manifest(&preparation_dir.join("manifest.json"))?;
         variants.insert(variant.clone(), manifest_variant_from(&prepared_manifest));
         if !args.render_only {
-            verify_shelter_initrd_support(cli, &prepared.rendered_config)?;
             println!("[ca] building {variant} image with Shelter...");
             build_image(cli, &variant_spec, &prepared)?;
         }
@@ -431,7 +429,6 @@ pub(super) fn cmd_deploy(cli: &Cli, args: &DeployArgs) -> Result<()> {
         build_id: Some(build_variant.shelter_build_id.clone()),
         image_variant: Some(deploy_variant.clone()),
         include_deploy: true,
-        resolve_container_images: false,
         deploy_names: Some(deploy_names.clone()),
         mesh_peer_cidrs: active_peer_public_cidrs(&spec.service.id, &existing_services)?,
         peerings,
@@ -1279,6 +1276,12 @@ fn wait_for_connect_endpoints(
 
 pub(super) fn cmd_image(cli: &Cli, args: &ImageArgs) -> Result<()> {
     match &args.command {
+        #[cfg(any(feature = "full", test))]
+        ImageCommands::Verify { manifest } => {
+            let status = builder::verify_command(cli, manifest)?.status()?;
+            anyhow::ensure!(status.success(), "Shelter image verify failed: {status}");
+            Ok(())
+        }
         ImageCommands::List { json } => {
             let entries = collect_image_entries(&cli.state_dir)?;
             if *json {
@@ -2304,15 +2307,6 @@ fn debug_ssh_target(state: &LocalServiceState) -> Option<&str> {
     state.deploy.preferred_injection_ip()
 }
 
-fn non_empty_ip(value: Option<&str>) -> Option<&str> {
-    let value = value?.trim();
-    if value.is_empty() {
-        None
-    } else {
-        Some(value)
-    }
-}
-
 #[cfg(unix)]
 fn exec_debug_ssh_command(command: &DebugSshCommand) -> Result<()> {
     set_mode(&command.private_key, 0o600).with_context(|| {
@@ -3079,6 +3073,7 @@ mod tests {
                 json: false,
                 live: false,
             }),
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: PathBuf::from("/tmp/confidential-agent-test-state"),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),
@@ -3478,10 +3473,6 @@ mod tests {
                 "uptime"
             ]
         );
-
-        assert_eq!(non_empty_ip(Some(" 10.0.0.8 ")), Some("10.0.0.8"));
-        assert_eq!(non_empty_ip(Some("   ")), None);
-        assert_eq!(non_empty_ip(None), None);
     }
     #[test]
     fn local_payload_cleanup_preserves_records_and_removes_all_hardlinks() {

@@ -907,7 +907,7 @@ fn validate_build_packages(build: &BuildSpec) -> Result<()> {
         }
         if let Some(replacement) = alinux_package_substitution(package) {
             bail!(
-                "build.packages[{index}]='{package}' uses a Debian/Ubuntu package name; default mkosi builds use Alinux/RHEL dnf packages, so use {replacement} instead"
+                "build.packages[{index}]='{package}' uses a Debian/Ubuntu package name; default Shelter builds use Alinux/RHEL dnf packages, so use {replacement} instead"
             );
         }
     }
@@ -1651,7 +1651,7 @@ resources:
     }
 
     #[test]
-    fn rejects_debian_package_names_for_default_mkosi_builds() {
+    fn rejects_debian_package_names_for_default_shelter_builds() {
         let yaml = SPEC.replace("    - nodejs", "    - build-essential");
         let err = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap_err();
 

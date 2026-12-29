@@ -1607,6 +1607,7 @@ fn deny_all_resource_policy(state: &TrusteeState, transaction: &PolicyTransactio
     )
 }
 
+#[cfg(test)]
 fn render_resource_policy(state: &TrusteeState) -> Result<String> {
     // Marker-free rendering is useful for policy evaluation and recovery
     // tests. Every production policy mutation uses the transaction variant.

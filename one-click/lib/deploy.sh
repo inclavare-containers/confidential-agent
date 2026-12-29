@@ -87,9 +87,6 @@ install_shelter_rpm() {
   installed="$(rpm -q --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}' shelter 2>/dev/null || true)"
   [[ "$required" != "$installed" ]] || operation=reinstall
   "$pm" "$operation" -y "$rpm"
-  if [[ "${CA_MODE:-}" != deploy-openclaw || "${CA_IMAGE_SOURCE:-prebuilt}" == build ]]; then
-    "$pm" install -y libguestfs-tools-c
-  fi
 }
 
 needs_pep_binary() {

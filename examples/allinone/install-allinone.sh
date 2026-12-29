@@ -86,8 +86,7 @@ disable sshd.service
 disable sshd.socket
 enable cai-ssh.path
 PRESET
-# mkosi applies preset-all after post-install scripts and would otherwise
-# re-enable the distribution SSH server before instance credentials arrive.
+# Keep sshd disabled until the instance receives its own credentials.
 for unit in cai-codex-app-server.service cai-hermes-agent.service sshd.service sshd.socket; do
     if [[ -f /etc/systemd/system/$unit || -f /usr/lib/systemd/system/$unit ]]; then
         systemctl disable "$unit"

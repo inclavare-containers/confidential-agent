@@ -182,7 +182,6 @@ struct PrepareOptions {
     build_id: Option<String>,
     image_variant: Option<String>,
     include_deploy: bool,
-    resolve_container_images: bool,
     deploy_names: Option<DeployNames>,
     mesh_peer_cidrs: Vec<String>,
     peerings: PeeringsFile,
@@ -434,8 +433,18 @@ struct DeployObservation {
     slb_vip: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct BuildArtifact {
+    manifest_sha256: String,
+    manifest_digest: String,
+    source_sha256: String,
+    source_size: u64,
+}
+
 #[derive(Debug, Deserialize)]
 struct ShelterBuildResult {
+    // Imported cloud images have no local build.
+    artifact: Option<BuildArtifact>,
     #[serde(rename = "tag", alias = "id")]
     id: String,
     image_path: PathBuf,
@@ -603,6 +612,7 @@ const LOCAL_DEV_POLICY: &str = include_str!("../../tools/policies/trustee-opa-lo
 
 #[cfg(any(feature = "full", test))]
 mod build_image;
+mod builder;
 #[cfg(any(feature = "full", test))]
 use build_image::build_image;
 mod commands;
@@ -629,13 +639,6 @@ fn prepare(
     let mut spec = AgentSpec::from_path(spec_path)?;
     if let Some(variant) = options.image_variant.as_ref() {
         spec.deploy.image_variant = Some(variant.clone());
-    }
-    if options.resolve_container_images {
-        if let Some(container) = &mut spec.build.container {
-            if let Some(image) = container.image.as_mut() {
-                *image = resolve_build_container_image(image)?;
-            }
-        }
     }
     spec.ensure_mvp_supported()?;
 
@@ -708,7 +711,7 @@ fn prepare(
                 executable: file.executable,
             }));
         if spec.deploys_debug_image() {
-            stage_mkosi_debug_ssh_authorized_keys(
+            stage_debug_ssh_authorized_keys(
                 &mut assets,
                 &paths,
                 spec.build

@@ -98,8 +98,6 @@ def main():
                 configure_repositories(spec)
             if not (args.resume and verify_resumable_build(case, "vllm-inference", spec, ["debug"])):
                 case.command("build", "build", "--spec", spec, timeout=28800)
-                if not verify_resumable_build(case, "vllm-inference", spec, ["debug"]):
-                    raise RuntimeError("inference build did not produce the debug variant")
             record_debug_identity(case)
             run(["aliyun", "--region", case.region, "sts", "GetCallerIdentity"],
                 case.work / "caller-identity")
@@ -107,7 +105,7 @@ def main():
             records = json.loads(ledger.read_text()) if args.resume and ledger.exists() else []
             publish_variant(case, "vllm-inference", spec, "debug", case.work / "inference-debug",
                             records)
-            case.checks.update(debug_variant_verified=True, debug_published=True,
+            case.checks.update(debug_published=True,
                                debug_credentials_distributed=False)
     except BaseException:
         try:

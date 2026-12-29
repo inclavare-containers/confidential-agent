@@ -5,7 +5,7 @@
 ## 1. 开发环境
 
 - **Rust**：workspace 最低支持 Rust 1.75（见根 [`Cargo.toml`](../../Cargo.toml) 的 `rust-version`），依赖版本全部用 `=` 固定，提交时保持 `Cargo.lock` 同步。
-- **完整功能开发**：建议使用 Alibaba Cloud Linux 3 x86_64，本地构建镜像依赖 Shelter RPM（mkosi、QEMU 等）。
+- **完整功能开发**：建议使用 Alibaba Cloud Linux 3 x86_64，本地构建使用配套 Shelter RPM 和 Docker，原生模式参见[安装说明](../install.md)。
 - **只改 CLI 的部署能力**：任意 Linux x86_64 或 macOS arm64 即可，使用 `--no-default-features` 编译仅部署版。
 - **Python 3.11**：打包脚本、一键脚本辅助工具和 E2E 测试使用。
 
@@ -62,7 +62,7 @@ export ALICLOUD_ACCESS_KEY=... ALICLOUD_SECRET_KEY=... DASHSCOPE_API_KEY=...
 tools/e2e/run.sh openclaw-bailian
 ```
 
-E2E 脚本不会自行清除代理变量。如果开发机需要代理访问外部模型服务，但构建（mkosi/DNF）和云部署必须直连，请在外层用 `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy` 包装命令。
+E2E 脚本不会自行清除代理变量。如果开发机需要代理访问外部模型服务，但构建（Shelter/DNF）和云部署必须直连，请在外层用 `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy` 包装命令。
 
 ## 4. 开发约定
 
@@ -101,3 +101,8 @@ docs/
 ## 6. 发布
 
 打包、官方预构建镜像发布和版本发布流程见 [打包与发布](release.md)。
+
+
+## 构建 Shelter 工具镜像
+
+在 Linux x86_64 上用 `packaging/build-builder.sh -t "$IMAGE"` 构建。脚本读取 `packaging/release-build.json` 的基础镜像和 `hack/shelter-rpm.json` 的配套 RPM，从 RPM 安装构建依赖。向有权限的仓库推送后，将完整的 `仓库名@sha256:摘要` 写入 `cli/builder-image.txt`，再编译全功能版 CLI。运行时使用编译进 CLI 的镜像引用。

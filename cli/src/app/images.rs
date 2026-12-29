@@ -251,6 +251,12 @@ pub(super) fn export(
         "image".into(),
         "release".into(),
         built.shelter_build_id.into(),
+        "--manifest-sha256".into(),
+        result
+            .artifact
+            .context("expected a local build receipt")?
+            .manifest_sha256
+            .into(),
         "--output".into(),
         output.into(),
         "--runtime-metadata".into(),

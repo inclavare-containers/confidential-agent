@@ -10,9 +10,8 @@ struct BuildOutput {
 }
 
 pub(super) fn build_image(cli: &Cli, spec: &AgentSpec, prepared: &PreparedConfig) -> Result<()> {
-    let command = shelter_command(
-        cli,
-        &[
+    let command = builder::build_command(cli, prepared)?
+        .args([
             "--work-dir".into(),
             prepared.shelter_work_dir.as_os_str().to_owned(),
             "build".into(),
@@ -22,11 +21,10 @@ pub(super) fn build_image(cli: &Cli, spec: &AgentSpec, prepared: &PreparedConfig
             "--tag".into(),
             prepared.shelter_build_id.clone().into(),
             prepared.rendered_config.as_os_str().to_owned(),
-        ],
-    )?
-    .stderr(Stdio::inherit())
-    .output()
-    .context("run Shelter build")?;
+        ])
+        .stderr(Stdio::inherit())
+        .output()
+        .context("run Shelter build")?;
     anyhow::ensure!(
         command.status.success(),
         "Shelter build failed: {}",
@@ -34,6 +32,7 @@ pub(super) fn build_image(cli: &Cli, spec: &AgentSpec, prepared: &PreparedConfig
     );
     let output: BuildOutput =
         serde_json::from_slice(&command.stdout).context("read Shelter build result")?;
+    let artifact = BuildArtifact::capture(&output.image_path)?;
     let reference = output
         .reference_value_file
         .context("build produced no reference values")?;
@@ -58,7 +57,7 @@ pub(super) fn build_image(cli: &Cli, spec: &AgentSpec, prepared: &PreparedConfig
     write_json_atomic(
         &prepared.build_result,
         &serde_json::json!({
-            "tag":output.tag,"image_path":output.image_path,"reference_value":values,"rekor_value":rekor
+            "tag":output.tag,"image_path":output.image_path,"artifact":artifact,"reference_value":values,"rekor_value":rekor
         }),
     )
 }

@@ -8,7 +8,7 @@ collect_hermes_guest_diagnostics() {
   local key="$2"
   local label="$3"
   local out="$WORK_DIR/hermes-guest-diagnostics-$label.txt"
-  record_cmd "ssh hermes '<mkosi runtime diagnostics>'"
+  record_cmd "ssh hermes '<Shelter runtime diagnostics>'"
   ssh_guest "$key" "$host" /bin/sh >"$out" 2>&1 <<'REMOTE' || true
 set +e
 SERVICE=cai-hermes-agent.service
@@ -45,7 +45,7 @@ assert_hermes_guest_runtime() {
   local key="$2"
   local out="$WORK_DIR/hermes-guest-runtime-assertions.txt"
   local err="$WORK_DIR/hermes-guest-runtime-assertions.err"
-  record_cmd "ssh hermes '<mkosi runtime assertions>'"
+  record_cmd "ssh hermes '<Shelter runtime assertions>'"
   if ssh_guest "$key" "$host" /bin/sh >"$out" 2>"$err" <<'REMOTE'
 set -eu
 
@@ -288,7 +288,7 @@ assert_hermes_secret_rendering() {
     echo "Hermes init output still contains container/rootfs implementation details" >&2
     return 1
   fi
-  record "- Hermes init output matches the mkosi source-install example and does not contain provider/API tokens."
+  record "- Hermes init output matches the Shelter source-install example and does not contain provider/API tokens."
 }
 
 run_case() {
@@ -324,7 +324,7 @@ run_case() {
   require_aliyun_credentials
   require_bailian_credentials
 
-  init_step_log "Confidential Agent Hermes mkosi E2E"
+  init_step_log "Confidential Agent Hermes Shelter E2E"
   install_exit_traps
   ensure_shelter
   verify_slsa_generator

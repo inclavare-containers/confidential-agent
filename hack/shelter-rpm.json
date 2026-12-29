@@ -1,8 +1,8 @@
 {
   "file": "shelter-0.4.1-2.al8.x86_64.rpm",
-  "source_commit": "c2061f518685c2f6fd41f962737778a45cfaf5e0",
-  "source_archive_sha256": "37b01f85d217987744947305826b1f92bd4d919144ed018d2b78453e26a03a74",
-  "sha256": "7dbbaab6763fd71ff0dcbfb6507bc361567d2aec54bcee2d6f79a759f5eea8b5",
-  "payload_sha256": "037091140e1d2f325dece7d8397c5c62d4f2316bd4c63a88c47d7f8e8c6f7a7b",
+  "source_commit": "daa834aafaee0034dd3753badae118a1df06f3a7",
+  "source_archive_sha256": "ce05505382d5f1a8702cc4f272d1dd32ac8672c0b543654b7b0ab9b022d31245",
+  "sha256": "a7156bb3b2be420f2a3c1d18f7521a11f7e5ef65a1e28bb842b72fbc966cc701",
+  "payload_sha256": "adcbddac56cd2862240e509b84dfca24765b7b0e9b5f73a4b97394b036033c7b",
   "oci_repository": "ghcr.io/inclavare-containers/confidential-agent/shelter-rpm"
 }

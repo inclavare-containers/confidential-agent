@@ -1130,22 +1130,21 @@ pub(super) fn build_publication(
         .iter()
         .filter(|(_, entry)| entry.build_id == variant.shelter_build_id && matches(entry))
         .collect();
-    let catalog = artifact::catalog_for_disk(&cli.state_dir, &result.image_path)?;
-    if rows.is_empty() && catalog.is_none() {
+    let Some(artifact) = result.artifact else {
+        return Ok(None);
+    };
+    let digest = artifact.manifest_digest;
+    let catalog = artifact::has_publication(&cli.state_dir, &digest)?;
+    if rows.is_empty() && !catalog {
         return Ok(None);
     }
     let account = account()?;
-    let disk_sha = result
-        .image_path
-        .exists()
-        .then(|| sha256_file(&result.image_path))
-        .transpose()?;
     let usable = |entry: &PublishedImage| {
         !entry.retiring
             && entry.status == STATUS_AVAILABLE
-            && disk_sha
-                .as_ref()
-                .map_or(true, |sha| sha == &entry.source_sha256)
+            && entry.manifest_digest == digest
+            && entry.source_sha256 == artifact.source_sha256
+            && entry.source_size == artifact.source_size
     };
     for (key, entry) in &rows {
         if entry.account_id == account && usable(entry) {
@@ -1158,7 +1157,7 @@ pub(super) fn build_publication(
             )));
         }
     }
-    if let Some(digest) = catalog {
+    if catalog {
         let location =
             artifact::Location::for_account(&cli.state_dir, account.clone(), region, &digest)?;
         let lock = location.lock()?;
@@ -1268,25 +1267,12 @@ fn publish_build(cli: &Cli, args: &ImagePublishArgs, service: &str) -> Result<Pu
     let build_variant = manifest.variant(variant, Some(&state.build.variant))?;
     let build_result =
         read_shelter_build_result(&build_variant.build_result, &build_variant.shelter_build_id)?;
-    if !build_result.image_path.exists() {
-        bail!(
-            "local image for service '{}' variant '{}' was removed at '{}'; run build first",
-            service,
-            variant,
-            build_result.image_path.display()
-        );
-    }
-    let source_sha256 = sha256_file(&build_result.image_path)?;
-    let source_size = build_result
-        .image_path
-        .metadata()
-        .with_context(|| format!("failed to stat '{}'", build_result.image_path.display()))?
-        .len();
-    let manifest_file = build_result
-        .image_path
-        .with_file_name("artifact-manifest.json");
-    let artifact = artifact::read_artifact_manifest(&manifest_file)?;
-    artifact.check_disk(&source_sha256, source_size)?;
+    let artifact = build_result
+        .artifact
+        .context("expected a local build receipt")?;
+    let source_sha256 = &artifact.source_sha256;
+    let source_size = artifact.source_size;
+    let verified_disk = || artifact.verified_disk(build_result.image_path);
     let location = artifact::Location::new(cli, region, &artifact.manifest_digest)?;
     let _publication_lock = location.lock()?;
     let key = format!(
@@ -1296,7 +1282,7 @@ fn publish_build(cli: &Cli, args: &ImagePublishArgs, service: &str) -> Result<Pu
             region,
             variant,
             &build_variant.shelter_build_id,
-            &source_sha256
+            source_sha256
         )
     );
     let source = DiskPublication {
@@ -1306,12 +1292,12 @@ fn publish_build(cli: &Cli, args: &ImagePublishArgs, service: &str) -> Result<Pu
         service_id: service,
         variant,
         build_id: &build_variant.shelter_build_id,
-        source_sha256: &source_sha256,
+        source_sha256,
         source_size,
     };
     let prior = match location.read()? {
         Some(artifact::Publication::Imported(entry)) => {
-            artifact::check_disk_binding(&entry, variant, &source_sha256, source_size)?;
+            artifact::check_disk_binding(&entry, variant, source_sha256, source_size)?;
             return publish_disk(
                 cli,
                 &RealPublishCloudOps,
@@ -1320,7 +1306,7 @@ fn publish_build(cli: &Cli, args: &ImagePublishArgs, service: &str) -> Result<Pu
                     ..source
                 },
                 Some(entry),
-                || Ok(build_result.image_path),
+                verified_disk,
                 !args.no_wait,
                 |entry| location.save_imported(entry),
             );
@@ -1330,7 +1316,7 @@ fn publish_build(cli: &Cli, args: &ImagePublishArgs, service: &str) -> Result<Pu
             key: owner_key,
         }) if owner != service || owner_key != key => {
             if let Some(entry) = location.entry(cli)? {
-                artifact::check_disk_binding(&entry, variant, &source_sha256, source_size)?;
+                artifact::check_disk_binding(&entry, variant, source_sha256, source_size)?;
                 if !entry.retiring && entry.status == STATUS_AVAILABLE {
                     if let Some(id) = &entry.image_id {
                         if describe_image_status(cli, region, id)?.as_deref() == Some("Available") {
@@ -1350,7 +1336,7 @@ fn publish_build(cli: &Cli, args: &ImagePublishArgs, service: &str) -> Result<Pu
         &RealPublishCloudOps,
         source,
         prior,
-        || Ok(build_result.image_path),
+        verified_disk,
         !args.no_wait,
         |entry| persist_published(cli, &mut state, &key, entry),
     )
@@ -2762,6 +2748,7 @@ mod tests {
     fn test_cli(state_dir: &Path) -> Cli {
         Cli {
             command: Commands::Version,
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: state_dir.to_path_buf(),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),

@@ -111,8 +111,7 @@ def verify_resumable_build(case, service, spec, variants):
     # Rehash and reverify the actual disk, boot sidecars and security contract.
     # A recorded success alone is insufficient to resume a publication.
     for variant, artifact in artifacts:
-        run([os.environ.get("CA_SHELTER_BIN", "shelter"), "--work-dir", manifest["shelter_work_dir"],
-             "image", "verify", artifact, "--format", "json"],
+        run([case.ca, "--state-dir", case.state, "image", "verify", artifact],
             case.work / ("resume-verify-" + service + "-" + variant), timeout=7200)
     case.checks.setdefault("resumed_builds_verified", []).append(service)
     return True

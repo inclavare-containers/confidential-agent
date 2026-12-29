@@ -119,7 +119,7 @@ service:
 
 ## 3. `build`：镜像构建
 
-CA 通过 Shelter 调用 mkosi 构建 Guest 根文件系统，生成 UKI 并启用 CryptPilot 全盘加密。构建过程中安装脚本可以访问网络。
+Shelter 构建 Guest 根文件系统并生成 UKI。默认使用只读根文件系统完整性保护和 CryptPilot 加密的可写层。构建过程中安装脚本可以访问网络。
 
 ```yaml
 build:
@@ -180,7 +180,7 @@ build:
 
 ### 3.2 `container`：OCI 工作负载
 
-`container` 原样渲染为 Shelter 顶层 `container:`。它是镜像中的一个工作负载，不能替代 mkosi 构建的基础系统。
+`build.container` 渲染为 Shelter 的 `artifact.container`，用于 Guest 内的工作负载。宿主机用 `--build-backend` 选择如何执行 Shelter。
 
 ```yaml
 container:
@@ -201,7 +201,7 @@ container:
       read_only: false
 ```
 
-需要把运行时资源挂进容器时，先在顶层 `resources` 中把文件注入到 Guest 路径，再用 `mounts` 把该路径挂载进容器。使用 `container.image` 构建时，部署机需要 Podman 或 Docker。
+需要把运行时资源挂进容器时，先在顶层 `resources` 中把文件注入到 Guest 路径，再用 `mounts` 把该路径挂载进容器。构建镜像内的 Podman 负责拉取 `container.image`，原生构建使用本机 Podman。
 
 ### 3.3 `variants`：release 与 debug
 

@@ -1641,6 +1641,7 @@ mod tests {
         fs::write(&bundle, &original).unwrap();
         let cli = Cli {
             command: Commands::Version,
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: "shelter".into(),
             state_dir: root.path().into(),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),

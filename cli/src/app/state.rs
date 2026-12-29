@@ -522,58 +522,6 @@ pub(super) fn absolute_path_for_state(path: &Path) -> PathBuf {
     }
 }
 
-/// Check the compiled plan, since older Shelter accepts unknown initrd keys.
-#[cfg(any(feature = "full", test))]
-pub(super) fn verify_shelter_initrd_support(cli: &Cli, config: &Path) -> Result<()> {
-    let binary = effective_shelter_bin(cli);
-    let output = shelter_command(
-        cli,
-        &[
-            "builder".into(),
-            "plan".into(),
-            "-f".into(),
-            config.as_os_str().to_os_string(),
-        ],
-    )?
-    .stdin(Stdio::null())
-    .output()
-    .with_context(|| {
-        format!(
-            "failed to run Shelter capability check: {}",
-            binary.display()
-        )
-    })?;
-    anyhow::ensure!(output.status.success(),
-        "Shelter plan failed for '{}'; install the bundled Shelter with initrd.binaries and split Cryptpilot support: {}",
-        binary.display(), String::from_utf8_lossy(&output.stderr));
-    let plan: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .context("Shelter plan did not return a JSON build plan")?;
-    let config: serde_yaml::Value = serde_yaml::from_str(&fs::read_to_string(config)?)?;
-    verify_initrd_binaries_in_plan(&config, &plan)
-}
-
-#[cfg(any(feature = "full", test))]
-pub(super) fn verify_initrd_binaries_in_plan(
-    config: &serde_yaml::Value,
-    plan: &serde_json::Value,
-) -> Result<()> {
-    let required = config["artifact"]["initrd"]["binaries"]
-        .as_sequence()
-        .context("rendered Shelter config lacks initrd.binaries")?;
-    let planned = plan
-        .pointer("/plan/early_boot/binaries")
-        .and_then(|v| v.as_array())
-        .context(
-            "Shelter lacks initrd.binaries support; install the bundled Shelter before building",
-        )?;
-    for path in required {
-        let path = path.as_str().context("invalid initrd binary path")?;
-        anyhow::ensure!(planned.iter().any(|v| v.as_str() == Some(path)),
-            "Shelter plan omitted required initrd binary {path}; install the bundled Shelter before building");
-    }
-    Ok(())
-}
-
 pub(super) fn run_shelter(cli: &Cli, args: &mut [OsString]) -> Result<()> {
     let shelter_bin = effective_shelter_bin(cli);
     let mut command = shelter_command(cli, args)?;
@@ -1006,6 +954,7 @@ mod tests {
         fs::write(&candidate, "#!/bin/sh").unwrap();
         let cli = crate::cli::Cli {
             command: crate::cli::Commands::Version,
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: PathBuf::from("/state"),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),
@@ -1018,6 +967,7 @@ mod tests {
     fn effective_shelter_bin_returns_cli_default_when_no_candidate() {
         let cli = crate::cli::Cli {
             command: crate::cli::Commands::Version,
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: PathBuf::from("/state"),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),

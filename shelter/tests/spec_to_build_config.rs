@@ -180,7 +180,7 @@ fn spec_to_build_config_renders_release_and_debug_variant_matrix() {
 }
 
 #[test]
-fn spec_to_build_config_mkosi_path_omits_from_and_variants_but_keeps_payload() {
+fn spec_to_build_config_shelter_path_omits_from_and_variants_but_keeps_payload() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
     let parsed = render_yaml(&spec);
     let root = parsed.as_mapping().unwrap();

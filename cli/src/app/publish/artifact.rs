@@ -16,24 +16,69 @@ struct RuntimeIdentity {
 }
 
 #[derive(Deserialize)]
-pub(super) struct ArtifactManifest {
+struct ArtifactManifest {
     pub(super) manifest_digest: String,
     outputs: Vec<ArtifactOutput>,
 }
 
+// Keep the build identity in the service's private result, outside Shelter's
+// artifact directory. Future uploads verify the bytes against this receipt.
+#[cfg(any(feature = "full", test))]
+impl BuildArtifact {
+    pub(in crate::app) fn capture(image: &Path) -> Result<Self> {
+        let bytes = fs::read(image.with_file_name("artifact-manifest.json"))?;
+        let manifest: ArtifactManifest = serde_json::from_slice(&bytes)?;
+        let disk = manifest.disk()?;
+        Ok(Self {
+            manifest_sha256: format!("sha256:{:x}", Sha256::digest(&bytes)),
+            source_sha256: disk
+                .digest
+                .strip_prefix("sha256:")
+                .context("expected SHA-256 disk digest")?
+                .to_owned(),
+            source_size: disk.size,
+            manifest_digest: manifest.manifest_digest,
+        })
+    }
+
+    pub(super) fn verified_disk(&self, path: PathBuf) -> Result<PathBuf> {
+        anyhow::ensure!(
+            path.metadata()?.len() == self.source_size && sha256_file(&path)? == self.source_sha256,
+            "local image does not match the built disk"
+        );
+        Ok(path)
+    }
+}
+
+#[test]
+fn rewriting_the_disk_and_manifest_cannot_change_the_build_receipt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let disk = dir.path().join("image.qcow2");
+    let write = |contents: &[u8]| -> Result<()> {
+        fs::write(&disk, contents)?;
+        write_json_atomic(
+            &dir.path().join("artifact-manifest.json"),
+            &serde_json::json!({
+                "manifest_digest": "sha256:original",
+                "outputs": [{"role":"disk", "path":"image.qcow2", "size":contents.len(),
+                            "digest":format!("sha256:{}",sha256_file(&disk)?)}]
+            }),
+        )
+    };
+    write(b"original")?;
+    let receipt = BuildArtifact::capture(&disk)?;
+    receipt.verified_disk(disk.clone())?;
+    write(b"modified")?;
+    assert!(receipt.verified_disk(disk).is_err());
+    Ok(())
+}
+
 impl ArtifactManifest {
-    #[cfg(any(feature = "full", test))]
-    pub(super) fn check_disk(&self, sha: &str, size: u64) -> Result<()> {
-        let disk = self
-            .outputs
+    fn disk(&self) -> Result<&ArtifactOutput> {
+        self.outputs
             .iter()
             .find(|output| output.role == "disk")
-            .context("artifact has no disk")?;
-        anyhow::ensure!(
-            disk.size == size && disk.digest.strip_prefix("sha256:") == Some(sha),
-            "local build disk does not match its Shelter artifact manifest"
-        );
-        Ok(())
+            .context("artifact has no disk")
     }
 }
 
@@ -45,15 +90,17 @@ struct ArtifactOutput {
     path: PathBuf,
 }
 
-pub(super) fn read_artifact_manifest(path: &Path) -> Result<ArtifactManifest> {
+fn read_artifact_manifest(path: &Path) -> Result<ArtifactManifest> {
     serde_json::from_reader(File::open(path).with_context(|| format!("open {}", path.display()))?)
         .context("read Shelter artifact manifest")
 }
 
 fn shelter_json<T: serde::de::DeserializeOwned>(cli: &Cli, args: &[OsString]) -> Result<T> {
-    let output = shelter_command(cli, args)?
-        .output()
-        .context("run Shelter")?;
+    command_json(shelter_command(cli, args)?)
+}
+
+fn command_json<T: serde::de::DeserializeOwned>(mut command: Command) -> Result<T> {
+    let output = command.output().context("run Shelter")?;
     anyhow::ensure!(
         output.status.success(),
         "Shelter {}: {}",
@@ -104,13 +151,8 @@ fn directory(state: &Path, manifest: &str) -> Result<PathBuf> {
 }
 
 #[cfg(any(feature = "full", test))]
-pub(super) fn catalog_for_disk(state: &Path, disk: &Path) -> Result<Option<String>> {
-    let manifest = disk.with_file_name("artifact-manifest.json");
-    if !state.join("image-publications").is_dir() || !manifest.is_file() {
-        return Ok(None);
-    }
-    let digest = read_artifact_manifest(&manifest)?.manifest_digest;
-    Ok(directory(state, &digest)?.is_dir().then_some(digest))
+pub(super) fn has_publication(state: &Path, digest: &str) -> Result<bool> {
+    Ok(directory(state, digest)?.is_dir())
 }
 
 impl Location {
@@ -280,38 +322,30 @@ fn verify_disk(
     struct Verification {
         manifest_digest: String,
     }
-    let args = if deep {
+    let checked: Verification = if deep {
         eprintln!("[ca] Verifying release integrity and inspecting the local disk structure");
-        vec![
-            "image".into(),
-            "verify".into(),
-            file.as_os_str().into(),
-            "--format".into(),
-            "json".into(),
-        ]
+        command_json(builder::verify_command(cli, &file)?)?
     } else {
         eprintln!("[ca] Verifying prebuilt image files against the trusted release manifest");
-        vec![
-            "cloud".into(),
-            "image".into(),
-            "verify".into(),
-            file.as_os_str().into(),
-            "--release".into(),
-            source.into(),
-            "--release-digest".into(),
-            digest.into(),
-        ]
+        shelter_json(
+            cli,
+            &[
+                "cloud".into(),
+                "image".into(),
+                "verify".into(),
+                file.as_os_str().into(),
+                "--release".into(),
+                source.into(),
+                "--release-digest".into(),
+                digest.into(),
+            ],
+        )?
     };
-    let checked: Verification = shelter_json(cli, &args)?;
     anyhow::ensure!(
         checked.manifest_digest == release.manifest_digest,
         "artifact does not match the release manifest"
     );
-    let disk = manifest
-        .outputs
-        .iter()
-        .find(|output| output.role == "disk")
-        .context("artifact has no disk")?;
+    let disk = manifest.disk()?;
     anyhow::ensure!(
         manifest.manifest_digest == release.manifest_digest
             && disk.digest == release.disk_digest
@@ -322,11 +356,6 @@ fn verify_disk(
         .parent()
         .context("manifest path has no parent")?
         .join(&disk.path);
-    anyhow::ensure!(
-        path.metadata()?.len() == release.disk_size
-            && format!("sha256:{}", sha256_file(&path)?) == release.disk_digest,
-        "artifact disk does not match release"
-    );
     Ok(path)
 }
 
