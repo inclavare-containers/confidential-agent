@@ -42,7 +42,7 @@ def generate(directory, image, mode, region, prefix, *, harnesses=None, ssh=True
             environment["OPENAI_API_KEY"] = key
             resource("app-server-token", secrets.token_urlsafe(32), "/opt/data/allinone/home/.codex/app-server-token")
             native["token_file"] = str(target / "app-server-token")
-            resource("config.toml", f'model_provider = "Model_Studio"\nmodel = "{model}"\n[model_providers.Model_Studio]\nname = "Model_Studio"\nbase_url = "{url}"\nenv_key = "OPENAI_API_KEY"\nwire_api = "responses"\n', "/opt/data/allinone/home/.codex/config.toml")
+            resource("config.toml", f'model_provider = "Model_Studio"\nmodel = "{model}"\n[model_providers.Model_Studio]\nname = "Model_Studio"\nbase_url = "{url}"\nenv_key = "OPENAI_API_KEY"\nwire_api = "responses"\n[projects."/opt/data/allinone/workspace"]\ntrust_level = "trusted"\n', "/opt/data/allinone/home/.codex/config.toml")
             command = "cai-agent --ask-for-approval never exec --skip-git-repo-check --sandbox danger-full-access --json " + shlex.quote(PROMPT)
         elif harness == "claude-code":
             resource("settings.json", {"env": {"ANTHROPIC_AUTH_TOKEN": key,

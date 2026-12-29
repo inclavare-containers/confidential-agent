@@ -38,7 +38,8 @@ test -s /opt/data/allinone/home/.agents/skills/tdx-remote-attestation/SKILL.md
 "$cli" claude-code
 install -d -m 0755 /opt/data/allinone
 install -d -m 0700 /opt/data/allinone/home
-HERMES_HOME=/opt/data/allinone/hermes HERMES_COMPACT_RUNTIME=1 HERMES_PREBUILT_RELEASE=1 \
+# The all-in-one service and its CLI share the root-owned Hermes control directory.
+HERMES_USER=root HERMES_HOME=/opt/data/allinone/hermes HERMES_COMPACT_RUNTIME=1 HERMES_PREBUILT_RELEASE=1 \
     /usr/local/libexec/confidential-agent/hermes/install-hermes-agent-runtime.sh
 npm config set registry "$NPM_REGISTRY"
 npm install -g --no-audit --no-fund \

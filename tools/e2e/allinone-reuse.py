@@ -346,10 +346,10 @@ print(json.dumps(actual))
         if runtime["harness"] == "codex":
             # `exec` and explicit app-server bypass the default daemon startup,
             # so they cannot detect missing process-management tools such as ps.
-            command = '''set -e; work=$(mktemp -d /tmp/codex-startup.XXXXXX); trap 'rm -rf "$work"' EXIT
-cai-agent --no-alt-screen --sandbox read-only -C "$work" -c "projects.\\"$work\\".trust_level=\\"trusted\\""'''
+            command = "cai-agent --no-alt-screen --sandbox read-only -C /opt/data/allinone/workspace"
             self.interactive("codex-default-startup", command,
-                             [{"expect": "OpenAI Codex", "send": "/exit\r", "key_delay": 0.1}],
+                             [{"expect": "OpenAI Codex"},
+                              {"expect": self.probe["native_service"]["model"], "send": "/exit\r", "key_delay": 0.1}],
                              exit_code=0)
         if self.probe.get("interactive"):
             self.interactive("pty-harness", self.probe["interactive"]["command"],
