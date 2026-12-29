@@ -59,7 +59,9 @@ python3.11 packaging/produce-release-image.py push WORK_DIR OUTPUT_DIR [--reposi
 
 把生成的 `image-index.json`、`image-release.json` 上传到 draft Release。通过 staging 仓库交接时，发布前要把同一个 OCI digest 提升到官方仓库。
 
-沿用已有官方镜像时，在 [`hack/release-image.json`](../../hack/release-image.json) 的 `reuse_image_from` 中写入来源标签（例如 `v0.3.0`）。发布任务会沿用其 OCI 摘要和 `image-release.json`，并把本次工具版本写入新的 `image-index.json`。
+升级 Shelter 的制品格式时，需用新版重新构建并发布配套 Guest 镜像。旧版发布描述可用于按摘要校验文件，但不代表新构建器能对旧格式执行磁盘深检。
+
+在制品格式兼容、沿用已有官方镜像时，在 [`hack/release-image.json`](../../hack/release-image.json) 的 `reuse_image_from` 中写入来源标签（例如 `v0.3.0`）。发布任务会沿用其 OCI 摘要和 `image-release.json`，并把本次工具版本写入新的 `image-index.json`。
 
 ## 5. 正式发布流程
 
