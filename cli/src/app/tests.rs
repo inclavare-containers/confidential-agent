@@ -1305,7 +1305,7 @@ fn managed_shelter_commands_share_cloud_credentials_and_native_tool_path() {
         std::env::set_var(name, value);
     }
     let cli = test_cli();
-    let results: Vec<_> = ["run", "rm", "network", "inspect", "ps"]
+    let results: Vec<_> = ["run", "rm", "network", "start", "stop"]
         .into_iter()
         .map(|subcommand| {
             let command = shelter_command(&cli, &["cloud".into(), subcommand.into()]).unwrap();
@@ -1328,7 +1328,7 @@ fn managed_shelter_commands_share_cloud_credentials_and_native_tool_path() {
     let local = shelter_command(&cli, &["build".into(), "--tag".into(), "inspect".into()]).unwrap();
     let local_injects_credentials = local
         .get_envs()
-        .any(|(key, _)| key == "ALICLOUD_ACCESS_KEY");
+        .any(|(key, value)| key == "ALICLOUD_ACCESS_KEY" && value.is_some());
     for (name, value) in names.iter().zip(previous) {
         match value {
             Some(value) => std::env::set_var(name, value),
@@ -1899,6 +1899,10 @@ resources: {}
             serde_json::to_string_pretty(&serde_json::json!({
                 "id": id,
                 "image_path": image,
+                "artifact": {
+                    "manifest_sha256":format!("sha256:{id}"), "manifest_digest":format!("sha256:{}", "a".repeat(64)),
+                    "source_sha256":sha256_file(image).unwrap(), "source_size":image.metadata().unwrap().len(),
+                },
                 "reference_value": {"measurement.uki.SHA-384": ["a".repeat(96)]},
                 "rekor_value": null
             }))
@@ -1979,6 +1983,7 @@ resources: {}
     let deployed = read_service_state_file(&service_dir.join("state.json"))
         .unwrap()
         .unwrap();
+    assert!(invocations.contains(&format!(r#""--manifest-sha256", "sha256:{debug_id}""#)));
     assert_eq!(deployed.build.build_id, debug_id);
     assert_eq!(deployed.build.variant, "debug");
     assert_eq!(deployed.build.image_path, debug_image);

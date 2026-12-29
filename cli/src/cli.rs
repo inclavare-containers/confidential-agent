@@ -681,8 +681,7 @@ pub(crate) struct ImageArgs {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ImageCommands {
-    /// Verify a local Shelter artifact, including disk and boot contents.
-    #[cfg(any(feature = "full", test))]
+    /// Verify a local Shelter artifact, including disk and boot contents (full edition).
     Verify {
         manifest: PathBuf,
     },
@@ -737,7 +736,7 @@ pub(crate) struct ImagePublishArgs {
     pub(crate) image_release: Option<PathBuf>,
     #[arg(long, requires = "artifact")]
     pub(crate) release_digest: Option<String>,
-    /// Also inspect disk structure and boot evidence with Shelter's Linux disk tools.
+    /// Also inspect disk structure and boot evidence (full Linux edition).
     #[arg(long, requires = "artifact")]
     pub(crate) verify_disk: bool,
     /// Write the resulting cloud image information as JSON.

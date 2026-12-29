@@ -132,7 +132,7 @@ build:
     - name: epel
       baseurl: https://mirrors.aliyun.com/epel/8/Everything/$basearch/
       gpgkey: https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-8
-  packages: [ca-certificates, curl, nodejs, npm]
+  packages: [ca-certificates, curl, libatomic, nodejs, npm]
   files:
     - source: ./files/app.conf
       target: /etc/my-agent/app.conf
@@ -481,7 +481,7 @@ service:
 build:
   image_name: openclaw-agent
   resize: 30G
-  packages: [ca-certificates, curl, findutils, git, jq, kernel, kmod, nodejs, npm, podman, tar, xz]
+  packages: [ca-certificates, curl, findutils, git, jq, kernel, kmod, libatomic, nodejs, npm, podman, tar, xz]
   files:
     - source: /usr/bin/cai-pep
       target: /usr/local/bin/cai-pep

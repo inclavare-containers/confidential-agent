@@ -155,7 +155,6 @@ find_cpu_publication() {
 download_cpu_image() {
   local downloaded
   local args=(--output-dir "$CA_DOWNLOAD_DIR" --version "$CA_RELEASE_VERSION" --from-dir "${CA_IMAGE_RELEASE%/*}" --region "$CA_REGION" --format json)
-  if [[ "$CA_VERIFY_DISK" == 1 ]]; then args+=(--verify-disk); fi
   downloaded="$(CA_TOOLS_DIR="$CA_TOOLS_DIR" one_click_python "$ROOT_DIR/hack/download-release-image.py" "${args[@]}")"
   CA_ARTIFACT="$(jq -er .artifact <<<"$downloaded")"
 }

@@ -61,13 +61,22 @@ pub(super) fn build_command(cli: &Cli, prepared: &PreparedConfig) -> Result<Comm
 }
 
 pub(super) fn verify_command(cli: &Cli, manifest: &Path) -> Result<Command> {
+    anyhow::ensure!(
+        cfg!(all(feature = "full", target_os = "linux")),
+        "disk inspection requires the full Linux edition"
+    );
     let manifest = fs::canonicalize(manifest)?;
     #[cfg(any(feature = "full", test))]
     if cli.build_backend == BuildBackend::Docker {
+        let scratch = absolute_path_for_state(&cli.state_dir).join("verify-tmp");
+        fs::create_dir_all(&scratch)?;
         let mut docker = docker_builder();
         let dir = manifest.parent().context("manifest directory")?;
         docker
             .arg("--network=none")
+            .arg("-v")
+            .arg(format!("{}:/run/shelter-verify-tmp", scratch.display()))
+            .args(["-e", "TMPDIR=/run/shelter-verify-tmp"])
             .arg("-v")
             .arg(format!("{0}:{0}:ro", dir.display()))
             .arg(IMAGE.trim())

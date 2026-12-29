@@ -440,7 +440,7 @@ Probe 代码在 [`tools/e2e/probes/a2a-data-collab-probe.mjs`](../../tools/e2e/p
 
 ### 6.4 运行方式
 
-默认 unsigned 模式需要 Aliyun、DashScope 和 Rekor。`cosign`/`rekor-cli` 由 cagent 和 Shelter RPM 提供，不需要在部署机单独安装：
+默认 unsigned 模式需要 Aliyun、DashScope 和 Rekor。`cosign`/`rekor-cli` 由 cagent RPM 提供，不需要在部署机单独安装：
 
 ```bash
 export ALICLOUD_ACCESS_KEY='...'

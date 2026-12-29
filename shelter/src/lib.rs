@@ -268,7 +268,7 @@ fn render_runtime_document(tee: AttestationTee, deploy: ShelterDeployConfig) -> 
     .map_err(Into::into)
 }
 
-/// Compile deployment intent for a signed image release using the same V2
+/// Compile deployment intent for a signed image release using the same
 /// runtime document as locally built images.
 pub fn render_image_runtime_target(
     spec: &AgentSpec,

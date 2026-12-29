@@ -423,10 +423,10 @@ sh "$INSTALL_SCRIPT" cleanup \
 
 部署流程默认使用 Rekor 透明日志存储镜像参考值，远程证明过程中自动从 Rekor 获取日志条目进行验证。您可以通过以下方式对 Rekor 日志条目进行审计，验证供应链完整性。
 
-构建完成后，可在状态目录下找到 Rekor metadata：
+构建完成后，可在状态目录下找到 Rekor 上传回执：
 
 ```bash
-find "$HOME/.confidential-agent" -name "*.rekor-meta.json" -print
+find "$HOME/.confidential-agent" -name "rekor-v1-upload.txt" -print
 ```
 
 每个条目对应一份 SLSA provenance，包含 log index 和 entry URL。一键脚本输出的 Rekor 上传日志示例：
@@ -438,7 +438,7 @@ Created entry at index 1205944956, available at: https://rekor.sigstore.dev/api/
 验证包含性（inclusion proof），确认记录镜像参考值的条目确实存在于 Rekor 的默克尔树根中：
 
 ```bash
-LOG_INDEX="<本次构建的 log index>" # 从本次上传日志或 Rekor metadata 读取，不能使用上面的示例值
+LOG_INDEX="<本次构建的 log index>" # 从本次上传日志或 Rekor 上传回执 读取，不能使用上面的示例值
 /usr/libexec/cagent/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
 ```
 

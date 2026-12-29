@@ -90,7 +90,7 @@ sudo packaging/install-native-tools.sh                 # cosign、aliyun、ossut
 
 部署已发布镜像、日常运维、按发布描述校验文件和使用 deploy-only 都不依赖 Docker。
 
-全功能版的 `build`、`image verify <artifact-manifest.json>` 和 `image publish --verify-disk` 默认用 Docker 运行按摘要固定的 Shelter 构建镜像。首次使用需有镜像拉取权限，也可预先拉取。构建机需支持 NBD，Docker 必须允许特权容器访问宿主机块设备。只在可信构建机上执行可信配方。构建输入只读挂载，工作目录可写，签名和云端操作在容器外执行。
+全功能版的 `build`、`image verify <artifact-manifest.json>` 和 `image publish --verify-disk` 默认用 Docker 运行按摘要固定的 Shelter 构建镜像。首次使用需有镜像拉取权限，也可预先拉取。构建机需支持 NBD，Docker 必须允许特权容器访问宿主机块设备。只在可信构建机上执行可信配方。构建输入只读挂载，工作目录可写，签名和云端操作在容器外执行。磁盘深检会在状态目录创建临时文件，请留出解压后磁盘所需的空间。
 
 想直接使用本机工具时，安装配套 Shelter RPM 的构建依赖，然后指定 `--build-backend native` 或设置 `CA_BUILD_BACKEND=native`。例如：
 
@@ -99,7 +99,7 @@ sudo dnf install -y $(rpm -q --suggests shelter)
 cagent build --build-backend native --spec build.yaml
 ```
 
-若工作负载使用 `build.container`，原生构建还需安装 Podman。这个字段描述 Guest 内的应用，与构建后端无关。
+若工作负载使用 `build.container`，原生构建还需安装 Podman。这个字段描述 Guest 内的应用，与构建后端无关。`CA_SHELTER_BIN` 选择宿主机上的可执行文件。Docker 构建和深检使用镜像中的 Shelter。
 
 原生工具默认从 `/usr/libexec/cagent/bin` 查找（可用 `--tools-dir` 或 `CA_TOOLS_DIR` 修改），找不到时再查 `PATH`。
 

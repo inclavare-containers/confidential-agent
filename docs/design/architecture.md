@@ -107,7 +107,7 @@ sequenceDiagram
 
 要点：
 
-- **镜像形态**：统一由 Shelter 原生构建器生成 rootfs，使用 UKI、经完整性校验的只读根文件系统和加密的持久增量层。原生 initramfs 通过 `artifact.initrd.binaries` 从 rootfs 收集 `confidential-agentd`、`confidential-data-hub` 及其 ELF 依赖，不再生成 dracut 模块。构建前会用 `shelter builder plan` 确认这些程序进入了 early-boot 计划。
+- **镜像形态**：默认在 Docker 中运行 Shelter 构建 rootfs，也可选择原生构建，使用 UKI、经完整性校验的只读根文件系统和加密的持久增量层。原生 initramfs 通过 `artifact.initrd.binaries` 从 rootfs 收集 `confidential-agentd`、`confidential-data-hub` 及其 ELF 依赖，不再生成 dracut 模块。
 - **TNG 版本固定**。cagent 的[工具清单](../../packaging/native-tools.tsv)记录 TNG 的发布版本和下载摘要。cagent 把校验后的 TNG 复制到 Guest 的 `/usr/bin/tng`，并在 `artifact.security` 中关闭 Shelter 的自动安装。
 - **多变体**：一次 `build` 构建所有 enabled 变体。`state.json` 中的 `build_id` 指向 `deploy.image_variant` 对应的变体，完整结果在 `manifest.json` 的 `variants` 中。
 - **build_id**：`<image_name>-<variant>-<run_id>`，`run_id` 精确到毫秒，避免重复构建互相覆盖。
@@ -139,7 +139,7 @@ sequenceDiagram
         CLI->>SHB: shelter cloud run <image_tag> ...（上传 OSS、导入镜像）
     end
     SHB->>TF: 创建 ECS、VPC、安全组
-    CLI->>SHB: inspect <name> --format json（实例 ID、Terraform 目录）
+    CLI->>SHB: cloud inspect <name>（实例 ID、Terraform 目录）
     CLI->>CLI: phase=deployed
 
     rect rgb(245,245,255)

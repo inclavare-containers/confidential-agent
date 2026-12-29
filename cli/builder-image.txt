@@ -1,1 +1,1 @@
-ghcr.io/wdsun1008/cagent-shelter-builder@sha256:f03cc42f220f6b477b4f04d27d120c87149b72f54e268ec91e165ad2aa5573aa
+ghcr.io/wdsun1008/cagent-shelter-builder@sha256:9cfe2649c12a399c6e389967697a6d341ff54a970d45771a168b9b392e2f4d42

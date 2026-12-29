@@ -63,7 +63,7 @@ printf '%s:%s\\n' "$1" "$PWD" >> "$TEST_UV_LOG"
             for path in [venv / 'bin/python', venv / 'bin/vllm', work / 'bin/python3.11']:
                 executable(path, 'exit 0')
             function = function.replace('/root/.venv', str(venv))
-            environment = dict(os.environ, VLLM_VERSION='0.28.0',
+            environment = dict(os.environ, VLLM_VERSION='0.36.0',
                                PATH=str(work / 'bin') + ':' + os.environ['PATH'])
             command = ['bash', '-c', function + '\nvllm_deps_ready\n']
             self.assertNotEqual(subprocess.run(command, env=environment).returncode, 0)

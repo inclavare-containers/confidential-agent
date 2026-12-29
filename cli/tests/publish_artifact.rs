@@ -313,14 +313,18 @@ fn portable_artifact_requires_matching_release_manifest_and_disk() {
 fn prebuilt_publish_runs_deep_disk_inspection_only_on_request() {
     let fixture = Fixture::new();
     fixture.publish_image("artifact", ACCOUNT, REGION);
-    assert_success(
-        fixture
-            .publish("artifact", ACCOUNT, REGION)
-            .args(["--release-digest", &fixture.release_digest, "--verify-disk"])
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(fixture.calls("verify"), ["image-release.json", "deep"]);
+    let result = fixture
+        .publish("artifact", ACCOUNT, REGION)
+        .args(["--release-digest", &fixture.release_digest, "--verify-disk"])
+        .output()
+        .unwrap();
+    if cfg!(all(feature = "full", target_os = "linux")) {
+        assert_success(result);
+        assert_eq!(fixture.calls("verify"), ["image-release.json", "deep"]);
+    } else {
+        assert_failure(result, "disk inspection requires the full Linux edition");
+        assert_eq!(fixture.calls("verify"), ["image-release.json"]);
+    }
 }
 
 #[test]

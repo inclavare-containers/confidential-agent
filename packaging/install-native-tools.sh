@@ -8,7 +8,6 @@ pm="$(command -v dnf || command -v yum)"
 "$pm" install -y cpio libtdx-verify unzip
 "$root/packaging/fetch-native-tools.sh" "$destination"
 install -D -m 0755 "$root/packaging/slsa/slsa-generator" "$destination/../slsa/slsa-generator"
-install -m 0755 "$root/packaging/slsa/parse_uki_digest.py" "$destination/../slsa/"
 "$destination/tng" --version
 "$destination/oras" version >/dev/null
 "$destination/attestation-challenge-client" --help >/dev/null

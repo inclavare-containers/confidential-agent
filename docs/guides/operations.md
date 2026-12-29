@@ -56,7 +56,7 @@ confidential-agent ssh <service-id> -- cai-pep attest collect-and-verify \
 使用 `reference_values: rekor` 时，镜像的 SLSA provenance 会写入 Rekor 透明日志：
 
 ```bash
-find ~/.confidential-agent -name '*.rekor-meta.json' -print      # 找到本次构建的 log index
+find ~/.confidential-agent -name 'rekor-v1-upload.txt' -print      # 找到本次构建的 log index
 LOG_INDEX="<log index>"
 /usr/libexec/cagent/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
 /usr/libexec/cagent/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev

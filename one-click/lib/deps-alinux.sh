@@ -121,7 +121,8 @@ install_os_dependencies() {
     util-linux
     xz
   )
-  if needs_local_image_build && [[ "${CA_BUILD_BACKEND:-docker}" == docker ]] && ! command -v docker >/dev/null; then
+  if { needs_local_image_build || [[ "${CA_VERIFY_DISK:-0}" == 1 && -z "${CA_IMAGE_ID:-}" ]]; } &&
+      [[ "${CA_BUILD_BACKEND:-docker}" == docker ]] && ! command -v docker >/dev/null; then
     "$pm" install -y docker
     systemctl enable --now docker
   fi
@@ -134,6 +135,7 @@ install_os_dependencies() {
       pkgconf-pkg-config
     )
   fi
+  if [[ -n "$CA_HOST_CLIENT" ]]; then common_packages+=(libatomic); fi
   if [[ "$CA_HOST_CLIENT" == codex ]]; then
     common_packages+=(procps-ng)
   fi

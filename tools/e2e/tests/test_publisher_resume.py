@@ -51,7 +51,7 @@ class PublisherResumeTest(unittest.TestCase):
             (directory / 'artifact-manifest.json').write_text('{}')
             result = self.directory / 'publications' / variant / 'build-result.json'
             result.parent.mkdir(parents=True)
-            result.write_text(json.dumps({'image_path': str(directory / 'disk.qcow2')}))
+            result.write_text(json.dumps({'image_path': str(directory / 'disk.qcow2'), 'artifact': {'manifest_digest': 'sha256:build'}}))
             self.manifest['variants'][variant] = {'build_result': str(result)}
         self.case = SimpleNamespace(ca='ca', state=root / 'state', work=root, checks={},
                                     local_state=lambda service: json.loads((self.directory / 'state.json').read_text()))
@@ -100,11 +100,14 @@ class PublisherResumeTest(unittest.TestCase):
             run.assert_not_called()
 
     def test_failed_native_verification_cannot_be_replaced_by_recorded_success(self):
-        with patch.object(publish_fixtures, 'run', side_effect=[None, RuntimeError('artifact verification failed')]):
+        with patch.object(publish_fixtures, 'run', side_effect=[Mock(stdout=b'{"manifest_digest":"sha256:build"}'), RuntimeError('artifact verification failed')]):
             with self.assertRaisesRegex(RuntimeError, 'artifact verification failed'):
                 self.verify()
         self.assertNotIn('resumed_builds_verified', self.case.checks)
-        with patch.object(publish_fixtures, 'run') as run:
+        with patch.object(publish_fixtures, 'run', return_value=Mock(stdout=b'{"manifest_digest":"sha256:other"}')):
+            with self.assertRaisesRegex(RuntimeError, 'differs from the original build'):
+                self.verify()
+        with patch.object(publish_fixtures, 'run', return_value=Mock(stdout=b'{"manifest_digest":"sha256:build"}')) as run:
             self.assertTrue(self.verify())
             self.assertEqual(run.call_count, 2)
             self.assertTrue(all(call.args[0][3:5] == ['image', 'verify'] for call in run.call_args_list))
@@ -119,7 +122,10 @@ class PublisherResumeTest(unittest.TestCase):
     def test_cleaned_deployment_reverifies_retained_local_build_before_reuse(self):
         self.state['phase'] = 'deleted'
         self.save()
-        with patch.object(publish_fixtures, 'run') as run:
+        with patch.object(publish_fixtures, 'run', return_value=Mock(stdout=b'{"manifest_digest":"sha256:other"}')):
+            with self.assertRaisesRegex(RuntimeError, 'differs from the original build'):
+                self.verify()
+        with patch.object(publish_fixtures, 'run', return_value=Mock(stdout=b'{"manifest_digest":"sha256:build"}')) as run:
             self.assertTrue(self.verify())
             self.assertEqual(run.call_count, 2)
         self.state['deploy'] = {'instance_ids': ['i-not-cleaned']}

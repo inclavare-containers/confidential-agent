@@ -107,12 +107,14 @@ def verify_resumable_build(case, service, spec, variants):
         artifact = Path(result["image_path"]).with_name("artifact-manifest.json").resolve()
         if not artifact.is_relative_to(case.state.resolve()) or not artifact.is_file():
             raise RuntimeError("publisher resume artifact is missing or outside its owned state")
-        artifacts.append((variant, artifact))
+        artifacts.append((variant, artifact, result["artifact"]["manifest_digest"]))
     # Rehash and reverify the actual disk, boot sidecars and security contract.
     # A recorded success alone is insufficient to resume a publication.
-    for variant, artifact in artifacts:
-        run([case.ca, "--state-dir", case.state, "image", "verify", artifact],
+    for variant, artifact, digest in artifacts:
+        checked = run([case.ca, "--state-dir", case.state, "image", "verify", artifact],
             case.work / ("resume-verify-" + service + "-" + variant), timeout=7200)
+        if json.loads(checked.stdout)["manifest_digest"] != digest:
+            raise RuntimeError("verified artifact differs from the original build: " + variant)
     case.checks.setdefault("resumed_builds_verified", []).append(service)
     return True
 

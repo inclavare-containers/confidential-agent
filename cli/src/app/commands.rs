@@ -477,6 +477,12 @@ pub(super) fn cmd_deploy(cli: &Cli, args: &DeployArgs) -> Result<()> {
         )?;
         println!("[ca] deploying infrastructure with Shelter...");
         let mut shelter_args = deploy_shelter_args(&prepared);
+        if prepared.image.is_none() {
+            let result =
+                read_shelter_build_result(&prepared.build_result, &prepared.shelter_build_id)?;
+            let receipt = result.artifact.context("expected a local build receipt")?;
+            shelter_args.extend(["--manifest-sha256".into(), receipt.manifest_sha256.into()]);
+        }
         run_shelter(cli, &mut shelter_args).context("infrastructure deployment did not complete; its attempt is recorded in local state. Inspect Shelter status before destroying it; --resume never replays an unknown infrastructure operation")?;
         bind_shelter_deployment(cli, &mut prepared)?;
         deploy_manifest.deploy_result = prepared.deploy_result.clone();
@@ -1276,7 +1282,6 @@ fn wait_for_connect_endpoints(
 
 pub(super) fn cmd_image(cli: &Cli, args: &ImageArgs) -> Result<()> {
     match &args.command {
-        #[cfg(any(feature = "full", test))]
         ImageCommands::Verify { manifest } => {
             let status = builder::verify_command(cli, manifest)?.status()?;
             anyhow::ensure!(status.success(), "Shelter image verify failed: {status}");

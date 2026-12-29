@@ -364,10 +364,6 @@ pub(super) fn publish_artifact(
     args: &ImagePublishArgs,
     input: &Path,
 ) -> Result<PublishedImage> {
-    anyhow::ensure!(
-        !args.verify_disk || cfg!(target_os = "linux"),
-        "--verify-disk requires Linux disk tools"
-    );
     let source = args
         .image_release
         .as_deref()

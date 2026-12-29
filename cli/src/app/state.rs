@@ -479,7 +479,6 @@ fn rvps_sample_values(value: &serde_json::Value) -> Result<serde_json::Value> {
         .context("Shelter reference values must be an object")?
         .clone();
     object.remove("shelter.reference-values");
-    object.remove("shelter.reference-values.v1");
     let samples: BTreeMap<String, Vec<String>> =
         serde_json::from_value(serde_json::Value::Object(object))
             .context("Shelter external reference values must contain string arrays")?;
@@ -545,10 +544,9 @@ pub(super) fn run_shelter(cli: &Cli, args: &mut [OsString]) -> Result<()> {
 pub(super) fn shelter_command(cli: &Cli, args: &[OsString]) -> Result<Command> {
     let mut command = Command::new(effective_shelter_bin(cli));
     command.args(args);
-    command.env("PATH", native_tools_path(&cli.tools_dir)?).env(
-        "COSIGN_PASSWORD",
-        std::env::var_os("COSIGN_PASSWORD").unwrap_or_default(),
-    );
+    command
+        .env("PATH", native_tools_path(&cli.tools_dir)?)
+        .env_remove("COSIGN_PASSWORD");
     // All callers use either a bare subcommand or the global --work-dir pair.
     // Inspect only the command, so an image tag cannot select credentials.
     let subcommand = match args {
@@ -556,15 +554,18 @@ pub(super) fn shelter_command(cli: &Cli, args: &[OsString]) -> Result<Command> {
             command.to_str()
         }
         [cloud, command, ..] if cloud == "cloud" => command.to_str(),
-        [command, ..] => command.to_str(),
-        [] => None,
+        _ => None,
     };
     if matches!(
         subcommand,
-        Some("run" | "rm" | "network" | "inspect" | "ps")
+        Some("run" | "rm" | "network" | "start" | "stop")
     ) {
         if let Some(credentials) = cloud_credentials::load_if_configured()? {
             command.envs(credentials.environment());
+        }
+    } else {
+        for name in cloud_credentials::VARIABLES {
+            command.env_remove(name);
         }
     }
     Ok(command)

@@ -163,7 +163,7 @@ Common options:
 CPU shared image options:
   --image-source MODE            prebuilt (default) or build
   --artifact PATH                Local Shelter artifact directory or manifest
-  --verify-disk                  Also inspect the local prebuilt disk using Linux disk tools
+  --verify-disk                  Inspect a local prebuilt disk with the full Linux edition
   --image-release PATH           Explicit local image-release.json (requires --release-digest)
   --release-digest sha256:HEX    Trusted SHA-256 digest of --image-release
   --image-id ID                  Existing regional cloud ECS image ID (skips pull and publish)

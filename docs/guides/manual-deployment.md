@@ -91,7 +91,7 @@ confidential-agent image publish \
 IMAGE_ID="$(jq -er '.image_id' ./published.json)"
 ```
 
-下载器从官方 Release 读取可信摘要，先直连 `ghcr.io` 下载产物，失败时切换到 `ghcr.1ms.run`，支持断点续传。不加 `--format json` 时，下载器会直接打印需要执行的 `image publish` 命令。部署机装有 QEMU 和 NBD 时，可给下载器或 `image publish` 加 `--verify-disk`，额外检查磁盘结构和启动材料。
+下载器从官方 Release 读取可信摘要，先直连 `ghcr.io` 下载产物，失败时切换到 `ghcr.1ms.run`，支持断点续传。不加 `--format json` 时，下载器会直接打印需要执行的 `image publish` 命令。Linux 全功能版可给下载器或 `image publish` 加 `--verify-disk`，通过[构建后端](../install.md)检查磁盘结构和启动材料。仅部署版按可信发布描述校验文件。
 
 ### 路径 B：导入本地产物
 
