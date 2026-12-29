@@ -604,7 +604,7 @@ provision_trustee_server() {
   record_file_as_block "Trustee instance:" "$describe_instance_out" json
 
   trustee_wait_for_ssh_host_key 600
-  local deadline=$((SECONDS + 900))
+  local deadline=$((SECONDS + 3600))
   local trustee_packages_ready=0
   while (( SECONDS < deadline )); do
     if trustee_ssh 'test -f /var/lib/trustee/bootstrap-alinux3.complete && for unit in trustee.service rvps.service as.service as-restful.service kbs.service trustee-gateway.service; do systemctl is-active --quiet "$unit" || exit 1; done' >/dev/null 2>&1; then

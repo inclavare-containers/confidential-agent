@@ -49,7 +49,10 @@ pub(super) fn build_command(cli: &Cli, prepared: &PreparedConfig) -> Result<Comm
     let mut docker = docker_builder();
     docker.arg("--network=host");
     docker.arg("-v").arg(format!("{0}:{0}", work.display()));
-    docker.arg("-e").arg(format!("TMPDIR={}", work.display()));
+    // RPM scriptlets run inside the guest root, where the host work path does not exist.
+    docker
+        .arg("-v")
+        .arg(format!("{}:/tmp", work.join("tmp").display()));
     for source in sources {
         docker.arg("--mount").arg(format!(
             "type=bind,src={0},dst={0},readonly",
