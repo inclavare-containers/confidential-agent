@@ -1,6 +1,6 @@
 use crate::schema::{AgentCard, AgentCardSignature};
 use anyhow::{bail, Context, Result};
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -61,8 +61,16 @@ fn create_sigstore_signature(card: &AgentCard, issuer: Option<&str>) -> Result<A
         cmd.arg("--oidc-issuer").arg(issuer);
     }
     if let Ok(token) = std::env::var("CA_A2A_SIGSTORE_IDENTITY_TOKEN") {
-        if !token.trim().is_empty() {
-            cmd.arg("--identity-token").arg(token);
+        let token = token.trim();
+        if !token.is_empty() {
+            // cosign accepts a token file. Never expose a bearer token in argv.
+            let mut path = std::path::PathBuf::from(token);
+            if !path.is_absolute() {
+                path = dir.path().join("identity-token");
+                fs::write(&path, token)?;
+            }
+            cmd.arg("--identity-token").arg(path);
+            cmd.env_remove("CA_A2A_SIGSTORE_IDENTITY_TOKEN");
         }
     }
     cmd.arg(&input_path);
@@ -76,7 +84,6 @@ fn create_sigstore_signature(card: &AgentCard, issuer: Option<&str>) -> Result<A
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    let signature = parse_cosign_signature_stdout(&output.stdout)?;
     let bundle: Value = serde_json::from_slice(
         &fs::read(&bundle_path)
             .with_context(|| format!("failed to read '{}'", bundle_path.display()))?,
@@ -85,7 +92,7 @@ fn create_sigstore_signature(card: &AgentCard, issuer: Option<&str>) -> Result<A
 
     Ok(AgentCardSignature {
         protected,
-        signature,
+        signature: bundle_signature(&bundle)?.to_owned(),
         header: Some(serde_json::json!({
             "x-confidential-agent-sigstore-bundle": bundle,
             "x-confidential-agent-signature-format": "cosign-sign-blob-jws-input-v1"
@@ -109,6 +116,11 @@ fn verify_one_signature(
         .as_ref()
         .and_then(|header| header.get("x-confidential-agent-sigstore-bundle"))
         .context("agent card signature is missing sigstore bundle")?;
+    // verify-blob verifies the signature inside a v3 bundle. The JWS must
+    // carry that very signature, even though cosign does not accept both flags.
+    if signature.signature != bundle_signature(bundle)? {
+        bail!("AgentCard signature does not match the Sigstore bundle");
+    }
     let signing_input = jws_signing_input(card, &signature.protected)?;
     let dir = tempfile::Builder::new()
         .prefix("cagent-card-verify-")
@@ -123,8 +135,6 @@ fn verify_one_signature(
         .arg("verify-blob")
         .arg("--bundle")
         .arg(&bundle_path)
-        .arg("--signature")
-        .arg(&signature.signature)
         .arg("--certificate-identity")
         .arg(&pin.subject)
         .arg("--certificate-oidc-issuer")
@@ -194,23 +204,12 @@ fn canonical_json(value: &Value) -> Result<String> {
     }
 }
 
-fn parse_cosign_signature_stdout(stdout: &[u8]) -> Result<String> {
-    let output = std::str::from_utf8(stdout)
-        .context("cosign sign-blob returned a non-utf8 signature")?
-        .trim();
-    if output.is_empty() {
-        bail!("cosign sign-blob returned an empty signature");
-    }
-    if output.lines().count() != 1 {
-        bail!("cosign sign-blob returned unexpected multi-line output");
-    }
-    let decoded = STANDARD
-        .decode(output)
-        .context("cosign sign-blob returned a non-base64 signature")?;
-    if decoded.is_empty() {
-        bail!("cosign sign-blob returned an empty decoded signature");
-    }
-    Ok(output.to_string())
+fn bundle_signature(bundle: &Value) -> Result<&str> {
+    bundle
+        .pointer("/messageSignature/signature")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .context("Sigstore bundle has no message signature")
 }
 
 #[cfg(test)]
@@ -296,13 +295,13 @@ mod tests {
     }
 
     #[test]
-    fn cosign_signature_stdout_must_be_single_base64_line() {
-        assert_eq!(
-            parse_cosign_signature_stdout(b"YWJjZA==\n").unwrap(),
-            "YWJjZA=="
+    fn v3_bundle_supplies_the_agent_card_signature() {
+        let bundle = serde_json::json!({"messageSignature":{"signature":"YWJjZA=="}});
+        assert_eq!(bundle_signature(&bundle).unwrap(), "YWJjZA==");
+        assert!(bundle_signature(&serde_json::json!({})).is_err());
+        assert!(
+            bundle_signature(&serde_json::json!({"messageSignature":{"signature":""}})).is_err()
         );
-        assert!(parse_cosign_signature_stdout(b"warning\nYWJjZA==\n").is_err());
-        assert!(parse_cosign_signature_stdout(b"not base64").is_err());
     }
 
     #[test]
@@ -375,9 +374,19 @@ mod tests {
     }
 
     #[test]
-    fn cosign_signature_stdout_rejects_empty_output() {
-        assert!(parse_cosign_signature_stdout(b"").is_err());
-        assert!(parse_cosign_signature_stdout(b"\n").is_err());
+    fn a_different_outer_signature_cannot_borrow_a_bundle() {
+        let mut card = card_with_signature("ZmFrZQ==");
+        card.signatures[0].header = Some(serde_json::json!({
+            "x-confidential-agent-sigstore-bundle":{"messageSignature":{"signature":"YWJjZA=="}}
+        }));
+        let pin = AgentCardSignerPin {
+            issuer: "issuer".into(),
+            subject: "subject".into(),
+        };
+        let error = verify_agent_card_signature(&card, &pin).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("does not match the Sigstore bundle"));
     }
 
     #[test]

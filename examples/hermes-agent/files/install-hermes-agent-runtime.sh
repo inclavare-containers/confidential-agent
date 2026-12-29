@@ -471,19 +471,20 @@ install_hermes() (
     run_hermes_installer_stages "$installer" "${args[@]}"
     seal_hermes_runtime
     if [[ "${HERMES_PREBUILT_RELEASE:-0}" == 1 ]]; then
-        package_hermes_release
+        package_hermes_release "$bootstrap"
     fi
 )
 
 package_hermes_release() {
-    # Keep the compiled frontends and TypeScript for runtime linting,
-    # following upstream's Docker runtime layout.
-    find "$HERMES_INSTALL_DIR/node_modules" -mindepth 1 -maxdepth 1 \
-        ! -name typescript -exec rm -rf -- {} +
-    install -d "$HERMES_INSTALL_DIR/node_modules/.bin"
-    ln -s ../typescript/bin/tsc "$HERMES_INSTALL_DIR/node_modules/.bin/tsc"
-    rm -rf "$HERMES_INSTALL_DIR"/{web,ui-tui,ui-tui/packages/hermes-ink}/node_modules \
-        "$HERMES_INSTALL_DIR"/{tests,website,apps/desktop,.git}
+    local staging="$1" modules="$HERMES_INSTALL_DIR/node_modules"
+    # TypeScript is a link into .pnpm. Keep the compiler for runtime linting.
+    cp -aL "$modules/typescript" "$staging/typescript"
+    rm -rf "$modules" "$HERMES_INSTALL_HOME/cache/pnpm" \
+        "$HERMES_INSTALL_DIR"/{web,ui-tui,ui-tui/packages/hermes-ink,apps/shared}/node_modules \
+        "$HERMES_INSTALL_DIR"/{tests,apps/docs,apps/desktop,.git}
+    install -d "$modules/.bin"
+    mv "$staging/typescript" "$modules/"
+    ln -s ../typescript/bin/tsc "$modules/.bin/tsc"
 }
 
 seal_hermes_runtime() {

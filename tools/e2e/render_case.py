@@ -186,11 +186,17 @@ def apply_a2a_signer_defaults(context):
 
     token = context.get("CA_A2A_SIGSTORE_IDENTITY_TOKEN", "").strip()
     if token and (not context.get("A2A_SIGNER_ISSUER") or not context.get("A2A_SIGNER_SUBJECT")):
+        if token.startswith("/"):
+            token = Path(token).read_text().strip()
         payload = decode_jwt_payload(token)
         if not context.get("A2A_SIGNER_ISSUER"):
             context["A2A_SIGNER_ISSUER"] = str(payload.get("iss") or "")
         if not context.get("A2A_SIGNER_SUBJECT"):
-            context["A2A_SIGNER_SUBJECT"] = str(payload.get("sub") or "")
+            # Fulcio identifies GitHub jobs by workflow URI, not the JWT repository subject.
+            if payload.get("iss") == "https://token.actions.githubusercontent.com":
+                context["A2A_SIGNER_SUBJECT"] = "https://github.com/" + payload["job_workflow_ref"]
+            else:
+                context["A2A_SIGNER_SUBJECT"] = str(payload.get("sub") or "")
 
     context.setdefault("A2A_SIGNER_ISSUER", "")
     context.setdefault("A2A_SIGNER_SUBJECT", "")

@@ -16,20 +16,23 @@ class CompactionTests(unittest.TestCase):
     def test_identical_binaries_share_storage_and_keep_every_entrypoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            primary, baseline, entry = (root / name for name in ['native', 'baseline', 'entry'])
+            primary = root / 'node'
+            runtime = root / 'runtime'
+            runtime.mkdir()
+            baseline, entry = runtime / 'node', runtime / 'entry'
             contents = b'unchanged native payload\0' * 4096
             primary.write_bytes(contents)
             baseline.write_bytes(contents)
             os.link(baseline, entry)
             for path in [primary, baseline]:
                 path.chmod(0o755)
-            report = COMPACTION.deduplicate([root])
+            report = COMPACTION.deduplicate([primary, runtime])
             self.assertGreater(report['removed_allocated_bytes'], 0)
             for path in [primary, baseline, entry]:
                 self.assertEqual(path.read_bytes(), contents)
                 self.assertEqual(path.stat().st_mode & 0o777, 0o755)
                 self.assertTrue(os.path.samefile(path, primary))
-            self.assertEqual(COMPACTION.deduplicate([root])['files_relinked'], 0)
+            self.assertEqual(COMPACTION.deduplicate([primary, runtime])['files_relinked'], 0)
 
     def test_different_payloads_permissions_and_symlinks_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:

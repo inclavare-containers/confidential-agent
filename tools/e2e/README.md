@@ -128,7 +128,7 @@ Provider credentials:
 - Bailian cases: `DASHSCOPE_API_KEY` or `BAILIAN_API_KEY`.
 - All-in-one Qoder: validate native authentication and the selected model using a private copy of the current config before starting cloud builds. A stored refresh-token expiry alone does not prove that the server still accepts the session. Keep the original config unchanged and supply the validated copy through `E2E_QODER_NATIVE_CONFIG`.
 - Rekor mode: `E2E_COSIGN_KEY` or an auto-generated key under the work dir. Auto-generation uses `confidential-agent key generate-cosign` with the configured native tools directory.
-- `a2a-data-collab`: defaults to unsigned AgentCards. Set `E2E_A2A_SIGNING=1` to exercise Sigstore keyless AgentCard signing; signed mode needs `CA_A2A_SIGSTORE_IDENTITY_TOKEN` or CI OIDC token request envs. `A2A_SIGNER_ISSUER` / `A2A_SIGNER_SUBJECT` may be set explicitly; otherwise a JWT `CA_A2A_SIGSTORE_IDENTITY_TOKEN` is decoded for `iss` / `sub`.
+- `a2a-data-collab` defaults to unsigned cards. Set `E2E_A2A_SIGNING=1` to sign both AgentCards with Sigstore. Provide `CA_A2A_SIGSTORE_IDENTITY_TOKEN` as a JWT or an absolute path to a current token, or use the CI OIDC provider. Pin `A2A_SIGNER_ISSUER` and `A2A_SIGNER_SUBJECT` to the issuer and certificate SAN. For GitHub Actions use the workflow URI from `job_workflow_ref`. The case checks rejection of an incorrect subject and acceptance of the actual signer by both the CLI and the guest daemon.
 
 Relative `E2E_WORK_DIR`, `E2E_STATE_DIR`, and `E2E_COSIGN_KEY` inputs are normalized to absolute paths before init/rendering, so validation behaves the same from any caller working directory.
 Empty environment values are treated as unset and fall back to defaults.
