@@ -333,9 +333,9 @@ run_case() {
       "http://$data_owner_ip:8089/.well-known/agent-card.json"
     jq -e '.peers[] | select(.alias == "wrong-data-owner") |
       .cli_preview == null and .cli_preview_error.kind == "signature_failed" and
-      (.cli_preview_error.message | contains("certificate identity"))' "$ANALYST_STATE_DIR/a2a.json"
+      (.cli_preview_error.message | contains("expected SAN value"))' "$ANALYST_STATE_DIR/a2a.json"
     record "- CLI rejected the wrong Data Owner signer."
-    wait_for_a2a_peer_state "$analyst_ip" wrong-data-owner error "certificate identity|expected SAN value" 300
+    wait_for_a2a_peer_state "$analyst_ip" wrong-data-owner error "expected SAN value" 300
     ca_run "$ANALYST_STATE_DIR" a2a remove wrong-data-owner
 
     ca_run "$ANALYST_STATE_DIR" a2a add \

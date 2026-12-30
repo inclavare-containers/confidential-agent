@@ -53,7 +53,9 @@ fn create_sigstore_signature(card: &AgentCard, issuer: Option<&str>) -> Result<A
     fs::write(&input_path, signing_input)?;
 
     let mut cmd = Command::new("cosign");
-    cmd.arg("sign-blob")
+    // The image build may export COSIGN_KEY for Rekor. AgentCards use OIDC.
+    cmd.env_remove("COSIGN_KEY")
+        .arg("sign-blob")
         .arg("--bundle")
         .arg(&bundle_path)
         .arg("--yes");
@@ -132,6 +134,7 @@ fn verify_one_signature(
     fs::write(&bundle_path, serde_json::to_vec(bundle)?)?;
 
     let output = Command::new("cosign")
+        .env_remove("COSIGN_KEY")
         .arg("verify-blob")
         .arg("--bundle")
         .arg(&bundle_path)

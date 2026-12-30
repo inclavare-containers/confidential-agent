@@ -204,7 +204,7 @@ a2a:
     mode: sigstore-keyless
     required: true
     expected_issuer: https://token.actions.githubusercontent.com
-    expected_subject: repo:org/repo:ref:refs/heads/main
+    expected_subject: https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main
 ```
 
 `deploy` / `inject` 阶段会调用原生 `cosign sign-blob`，对去掉 `signatures` 字段后的 canonical AgentCard JWS signing input 签名，并把 Sigstore bundle 写入 `signatures[].header["x-confidential-agent-sigstore-bundle"]`。
@@ -215,14 +215,14 @@ a2a:
 export CA_A2A_SIGSTORE_IDENTITY_TOKEN=/run/secrets/sigstore-identity
 ```
 
-该变量会传给 `cosign sign-blob --identity-token`。没有 identity token 或 CI OIDC 环境时，keyless signing 可能进入交互式登录，不适合自动化 E2E。
+AgentCard 的签名和验签不使用构建镜像时配置的 `COSIGN_KEY`。签名时，cosign 通过 `--identity-token` 读取令牌文件。没有 identity token 或 CI OIDC 环境时，keyless signing 可能进入交互式登录，不适合自动化 E2E。
 
 对端消费签名 AgentCard 时，必须在 `a2a add` 中配置 signer pin 才会验签：
 
 ```bash
 confidential-agent a2a add --alias data-owner \
   --signer-issuer https://token.actions.githubusercontent.com \
-  --signer-subject repo:org/repo:ref:refs/heads/main \
+  --signer-subject https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main \
   http://203.0.113.20:8089/.well-known/agent-card.json
 ```
 
@@ -266,7 +266,7 @@ daemon fetch peer AgentCard 后按顺序处理：
 ```bash
 confidential-agent a2a add --alias data-owner \
   --signer-issuer https://token.actions.githubusercontent.com \
-  --signer-subject repo:org/repo:ref:refs/heads/main \
+  --signer-subject https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main \
   http://203.0.113.20:8089/.well-known/agent-card.json
 ```
 
