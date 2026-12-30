@@ -45,14 +45,14 @@ def main():
     index['release_digest'] = 'sha256:' + hashlib.sha256(release.read_bytes()).hexdigest()
     shelter = os.environ.get('CA_SHELTER_BIN', 'shelter')
     manifest = json.loads((work / 'state/services' / service / 'manifest.json').read_text())
-    command = [shelter, '--work-dir', manifest['shelter_work_dir'], 'image']
-    inspection = json.loads(subprocess.check_output([*command, 'inspect-release', release, '--metadata-only',
+    command = [shelter, '--work-dir', manifest['shelter_work_dir']]
+    inspection = json.loads(subprocess.check_output([*command, 'cloud', 'image', 'inspect-release', release, '--metadata-only',
                                                      '--release-digest', index['release_digest']]))
     if not inspection['rekor_value']:
         parser.exit(1, 'Release build is missing its Rekor evidence\n')
     tag = args.repository + ':v' + index['version']
     oras = Path(os.environ.get('CA_TOOLS_DIR', '/usr/libexec/cagent/bin')) / 'oras'
-    result = json.loads(subprocess.check_output([*command, 'push', manifest['shelter_build_id'], tag,
+    result = json.loads(subprocess.check_output([*command, 'image', 'push', inspection['manifest_digest'], tag,
                                                  '--oras', oras, '--format', 'json']))
     index['oci_reference'] = SOURCE['oci_repository'] + '@' + result['artifact']['digest']
     (output / 'image-index.json').write_text(json.dumps(index, indent=2) + '\n')

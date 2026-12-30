@@ -1,0 +1,74 @@
+#!/usr/bin/env python3.11
+# SPDX-License-Identifier: Apache-2.0
+# Adapted from Shelter deps/slsa (64255ca7).
+"""Sign the reference values used by the guest and record the Rekor entry."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def subject_digest(kind, artifact):
+    if kind == "binary":
+        with artifact.open("rb") as stream:
+            return {"sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+    (bank, values), = json.loads(artifact.read_bytes()).items()
+    digest, = values
+    algorithm = bank.removeprefix("measurement.uki.").lower().replace("-", "")
+    if not bank.startswith("measurement.uki.") or algorithm not in ("sha256", "sha384"):
+        raise ValueError(f"unsupported UKI measurement bank {bank}")
+    if len(bytes.fromhex(digest)) != hashlib.new(algorithm).digest_size:
+        raise ValueError(f"invalid UKI digest for {bank}")
+    return {algorithm: digest.lower()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifact-type", required=True, choices=("uki", "binary"))
+    parser.add_argument("--artifact", required=True, type=Path)
+    parser.add_argument("--artifact-id", required=True)
+    parser.add_argument("--artifact-version", required=True)
+    parser.add_argument("--sign-key", required=True, type=Path)
+    parser.add_argument("--rekor-url", required=True)
+    args = parser.parse_args()
+    directory = Path(tempfile.mkdtemp(prefix="slsa-output-", dir="."))
+    index = hashlib.sha256((args.artifact_id + args.artifact_version).encode()).hexdigest()
+    statement = {
+        "_type": "https://in-toto.io/Statement/v0.1",
+        "subject": [
+            {"name": args.artifact_id, "digest": subject_digest(args.artifact_type, args.artifact)},
+            {"name": "artifact-index-hash", "digest": {"sha256": index}},
+        ],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {
+            "buildType": "https://slsa.dev/provenance/v1",
+            "invocation": {"environment": {
+                "artifactVersion": args.artifact_version, "artifactType": args.artifact_type,
+            }},
+            "buildConfig": {}, "metadata": {}, "materials": [],
+        },
+    }
+    source = directory / "statement.json"
+    source.write_text(json.dumps(statement))
+    envelope = directory / "statement.dsse.json"
+    subprocess.run([
+        "cosign", "attest-blob", "--new-bundle-format=false", "--key", args.sign_key,
+        "--yes", "--use-signing-config=false", "--tlog-upload=false", "--statement", source,
+        "--output-attestation", directory / "statement.attestation.json",
+        "--output-signature", envelope, args.artifact,
+    ], check=True)
+    public = Path(str(args.sign_key) + ".pub")
+    if not public.exists():
+        public = args.sign_key.with_suffix(".pub")
+    entry = subprocess.check_output([
+        "rekor-cli", "upload", "--rekor_server", args.rekor_url, "--artifact", envelope,
+        "--public-key", public, "--type", "intoto", "--timeout", "60s", "--retry", "2",
+    ])
+    (directory / "rekor-v1-upload.txt").write_bytes(entry)
+    print(entry.decode().strip())
+
+
+if __name__ == "__main__":
+    main()

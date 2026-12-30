@@ -86,7 +86,6 @@ pub(super) fn cmd_build(cli: &Cli, args: &BuildArgs) -> Result<()> {
                 preparation_dir: Some(preparation_dir.clone()),
                 build_id: Some(build_id),
                 image_variant: Some(variant.clone()),
-                resolve_container_images: !args.render_only,
                 deploy_names: Some(DeployNames::new(&variant_spec)),
                 ..PrepareOptions::default()
             },
@@ -94,18 +93,8 @@ pub(super) fn cmd_build(cli: &Cli, args: &BuildArgs) -> Result<()> {
         let prepared_manifest = read_build_manifest(&preparation_dir.join("manifest.json"))?;
         variants.insert(variant.clone(), manifest_variant_from(&prepared_manifest));
         if !args.render_only {
-            verify_shelter_initrd_support(cli, &prepared.rendered_config)?;
             println!("[ca] building {variant} image with Shelter...");
-            let mut shelter_args = vec![
-                OsString::from("--work-dir"),
-                prepared.shelter_work_dir.as_os_str().to_os_string(),
-                OsString::from("build"),
-                OsString::from("-f"),
-                prepared.rendered_config.as_os_str().to_os_string(),
-                OsString::from("--tag"),
-                OsString::from(prepared.shelter_build_id.clone()),
-            ];
-            run_shelter(cli, &mut shelter_args)?;
+            build_image(cli, &variant_spec, &prepared)?;
         }
         if variant == selected_variant {
             selected_rendered = Some(fs::read_to_string(&prepared.rendered_config).with_context(
@@ -440,7 +429,6 @@ pub(super) fn cmd_deploy(cli: &Cli, args: &DeployArgs) -> Result<()> {
         build_id: Some(build_variant.shelter_build_id.clone()),
         image_variant: Some(deploy_variant.clone()),
         include_deploy: true,
-        resolve_container_images: false,
         deploy_names: Some(deploy_names.clone()),
         mesh_peer_cidrs: active_peer_public_cidrs(&spec.service.id, &existing_services)?,
         peerings,
@@ -489,6 +477,12 @@ pub(super) fn cmd_deploy(cli: &Cli, args: &DeployArgs) -> Result<()> {
         )?;
         println!("[ca] deploying infrastructure with Shelter...");
         let mut shelter_args = deploy_shelter_args(&prepared);
+        if prepared.image.is_none() {
+            let result =
+                read_shelter_build_result(&prepared.build_result, &prepared.shelter_build_id)?;
+            let receipt = result.artifact.context("expected a local build receipt")?;
+            shelter_args.extend(["--manifest-sha256".into(), receipt.manifest_sha256.into()]);
+        }
         run_shelter(cli, &mut shelter_args).context("infrastructure deployment did not complete; its attempt is recorded in local state. Inspect Shelter status before destroying it; --resume never replays an unknown infrastructure operation")?;
         bind_shelter_deployment(cli, &mut prepared)?;
         deploy_manifest.deploy_result = prepared.deploy_result.clone();
@@ -1288,6 +1282,11 @@ fn wait_for_connect_endpoints(
 
 pub(super) fn cmd_image(cli: &Cli, args: &ImageArgs) -> Result<()> {
     match &args.command {
+        ImageCommands::Verify { manifest } => {
+            let status = builder::verify_command(cli, manifest)?.status()?;
+            anyhow::ensure!(status.success(), "Shelter image verify failed: {status}");
+            Ok(())
+        }
         ImageCommands::List { json } => {
             let entries = collect_image_entries(&cli.state_dir)?;
             if *json {
@@ -1462,15 +1461,15 @@ pub(super) fn collect_image_entries(state_dir: &Path) -> Result<Vec<ImageListEnt
             current.insert(state.build.build_id.clone());
         }
         let mut builds = BTreeMap::<String, (PathBuf, PathBuf)>::new();
-        let image_root = paths.shelter_work_dir.join("images");
-        if image_root.exists() {
-            for image in fs::read_dir(&image_root)? {
-                let image = image?;
-                if !image.path().is_dir() {
+        let records = paths.shelter_work_dir.join("publications");
+        if records.exists() {
+            for record in fs::read_dir(records)? {
+                let record = record?;
+                if !record.file_type()?.is_dir() {
                     continue;
                 }
-                let id = image.file_name().to_string_lossy().to_string();
-                let result = image.path().join("build-result.json");
+                let id = record.file_name().to_string_lossy().to_string();
+                let result = record.path().join("build-result.json");
                 if !result.exists() {
                     continue;
                 }
@@ -2313,15 +2312,6 @@ fn debug_ssh_target(state: &LocalServiceState) -> Option<&str> {
     state.deploy.preferred_injection_ip()
 }
 
-fn non_empty_ip(value: Option<&str>) -> Option<&str> {
-    let value = value?.trim();
-    if value.is_empty() {
-        None
-    } else {
-        Some(value)
-    }
-}
-
 #[cfg(unix)]
 fn exec_debug_ssh_command(command: &DebugSshCommand) -> Result<()> {
     set_mode(&command.private_key, 0o600).with_context(|| {
@@ -2521,6 +2511,25 @@ pub(super) fn cmd_destroy(cli: &Cli, args: &DestroyArgs) -> Result<()> {
         println!("service '{}' is already deleted", args.service);
         return Ok(());
     }
+    // A build records the requested mode before deployment. Only actual
+    // Trustee membership (including staged boot resources) needs revocation.
+    let build_only = existing_state.as_ref().is_some_and(build_has_no_deployment);
+    if build_only || (existing_state.is_none() && !paths.manifest.try_exists()?) {
+        if trustee::is_managed_service(&cli.state_dir, &args.service)? {
+            trustee::revoke_service(&cli.state_dir, &args.service)?;
+            trustee::cleanup_revoked_service(&cli.state_dir, &args.service)?;
+        }
+        let suffix = if build_only {
+            "; image publications retained"
+        } else {
+            ""
+        };
+        println!(
+            "service '{}' has no recorded infrastructure{suffix}",
+            args.service
+        );
+        return Ok(());
+    }
     // The AppSpec is mutable and may have been moved after deployment.
     // Trustee membership is authoritative when present; the immutable mode
     // snapshot prevents a lost Trustee state file from becoming an unsafe
@@ -2532,35 +2541,12 @@ pub(super) fn cmd_destroy(cli: &Cli, args: &DestroyArgs) -> Result<()> {
             .as_ref()
             .map(|state| state.attestation_mode.as_str()),
     )?;
-    // Trustee may stage boot resources before configuration preparation creates
-    // a manifest. Infrastructure always starts after local state is recorded.
-    if existing_state.is_none() && !paths.manifest.try_exists()? {
-        if trustee_mode {
-            trustee::revoke_service(&cli.state_dir, &args.service)?;
-            trustee::cleanup_revoked_service(&cli.state_dir, &args.service)?;
-        }
-        println!("service '{}' has no recorded infrastructure", args.service);
-        return Ok(());
-    }
-    if let Some(state) = existing_state.as_ref() {
-        if build_has_no_deployment(state) {
-            if trustee_mode {
-                trustee::revoke_service(&cli.state_dir, &args.service)?;
-                trustee::cleanup_revoked_service(&cli.state_dir, &args.service)?;
-            }
-            println!(
-                "service '{}' has no recorded infrastructure; image publications retained",
-                args.service
-            );
-            return Ok(());
-        }
-    }
     let manifest = read_build_manifest(&paths.manifest)?;
     let mut shelter_args = vec![
         OsString::from("--work-dir"),
         manifest.shelter_work_dir.as_os_str().to_os_string(),
+        OsString::from("cloud"),
         OsString::from("rm"),
-        OsString::from("-f"),
         OsString::from(
             existing_state
                 .as_ref()
@@ -2698,10 +2684,8 @@ fn shelter_inventory_is_empty(cli: &Cli, work_dir: &Path) -> Result<bool> {
         &[
             "--work-dir".into(),
             work_dir.as_os_str().to_os_string(),
+            "cloud".into(),
             "ps".into(),
-            "--all".into(),
-            "--format".into(),
-            "json".into(),
         ],
     )?
     .stdin(Stdio::null())
@@ -2734,6 +2718,7 @@ pub(super) fn deploy_shelter_args(prepared: &PreparedConfig) -> Vec<OsString> {
     let mut args = vec![
         "--work-dir".into(),
         prepared.shelter_work_dir.as_os_str().to_os_string(),
+        "cloud".into(),
         "run".into(),
     ];
     if let Some(image) = &prepared.image {
@@ -2754,7 +2739,6 @@ pub(super) fn deploy_shelter_args(prepared: &PreparedConfig) -> Vec<OsString> {
     // Creating an instance consumes an independent runtime document. Build
     // inputs and guest capabilities remain fixed in the selected image.
     args.extend([
-        OsString::from("-d"),
         OsString::from("--target"),
         OsString::from("deploy"),
         OsString::from("--name"),
@@ -3094,6 +3078,7 @@ mod tests {
                 json: false,
                 live: false,
             }),
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: PathBuf::from("/tmp/confidential-agent-test-state"),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),
@@ -3493,10 +3478,6 @@ mod tests {
                 "uptime"
             ]
         );
-
-        assert_eq!(non_empty_ip(Some(" 10.0.0.8 ")), Some("10.0.0.8"));
-        assert_eq!(non_empty_ip(Some("   ")), None);
-        assert_eq!(non_empty_ip(None), None);
     }
     #[test]
     fn local_payload_cleanup_preserves_records_and_removes_all_hardlinks() {

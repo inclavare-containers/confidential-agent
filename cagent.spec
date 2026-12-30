@@ -12,7 +12,7 @@
 
 Name:           cagent
 Version:        0.4.1
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Confidential Agent host CLI and guest image assets
 License:        Apache-2.0
 URL:            https://github.com/inclavare-containers/confidential-agent
@@ -28,10 +28,8 @@ BuildRequires:  glibc-devel
 BuildRequires:  python3.11
 BuildRequires:  /usr/bin/pkg-config
 
-Requires:       shelter >= 0.3.2-6
-Requires:       attestation-challenge-client
+Requires:       shelter >= 0.4.1-2
 Requires:       libtdx-verify
-Requires:       trusted-network-gateway = 2.9.2-1.al8
 Requires:       ca-certificates
 Requires:       coreutils
 Requires:       openssh-clients
@@ -44,8 +42,7 @@ Requires:       python3.11
 Build, publish and deploy confidential AI agents with native host tools.
 Includes the CA CLI, guest daemon/gateway/PEP assets, pinned cloud/OCI/signing
 tools, one-click installers, and application examples. Attestation and TNG
-runtimes are installed through RPM dependencies; rekor-cli is shared with
-Shelter. Docker is not a host dependency. Applications may still use container
+libraries are installed through RPM dependencies. TNG and Rekor are bundled. The default builder uses Docker. Cloud operations do not require it. Applications may use container
 isolation inside their guest.
 
 %prep
@@ -71,13 +68,11 @@ for binary in confidential-agent confidential-agentd cai-gateway cai-pep; do
 done
 ln -s confidential-agent %{buildroot}%{_bindir}/cagent
 install -d %{buildroot}%{_libexecdir}/cagent/bin
-for tool in cosign aliyun ossutil64 oras; do
+for tool in cosign aliyun ossutil64 oras tng rekor-cli attestation-challenge-client; do
     install -m 0755 native-tools/$tool %{buildroot}%{_libexecdir}/cagent/bin/$tool
 done
-for tool in tng attestation-challenge-client; do
-    ln -s %{_bindir}/$tool %{buildroot}%{_libexecdir}/cagent/bin/$tool
-done
-ln -s %{_libexecdir}/shelter/bin/rekor-cli %{buildroot}%{_libexecdir}/cagent/bin/rekor-cli
+install -d %{buildroot}%{_libexecdir}/cagent/slsa
+install -m 0755 packaging/slsa/* %{buildroot}%{_libexecdir}/cagent/slsa/
 install -m 0644 native-tools/SOURCES.tsv %{buildroot}%{_libexecdir}/cagent/SOURCES.tsv
 install -d %{buildroot}%{_datadir}/cagent/{one-click,hack,packaging}
 cp -a examples common software-versions.json %{buildroot}%{_datadir}/cagent/

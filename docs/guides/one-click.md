@@ -124,7 +124,7 @@ sh "$INSTALL_SCRIPT" deploy --non-interactive --yes \
 | 当前地域已有可用 ECS 镜像 ID | `--image-id m-xxxx`（跳过下载和导入）。使用本机导出的描述文件时，同时传 `--image-release` 与 `--release-digest`。 |
 | 同一镜像再起一个实例 | 换一个 `--service-id`，例如 `--harness codex --access ws --service-id codex-02` |
 
-`RELEASE_DIGEST` 是 `image-release.json` 整个文件的 SHA-256，来自官方 Release 的 `image-index.json` 或本机 `image export` 的输出。在装有 QEMU 和 NBD 的 Linux 部署机上，加 `--verify-disk` 还会额外检查本地磁盘结构和启动材料。
+`RELEASE_DIGEST` 是 `image-release.json` 整个文件的 SHA-256，来自官方 Release 的 `image-index.json` 或本机 `image export` 的输出。全功能版加 `--verify-disk` 会使用[构建后端](../install.md)检查磁盘结构和启动材料。默认按已固定摘要的发布描述核对全部文件。
 
 ## 6. 安全相关选项
 

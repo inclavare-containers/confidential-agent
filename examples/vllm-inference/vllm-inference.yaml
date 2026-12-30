@@ -8,6 +8,11 @@ service:
 
 build:
   image_name: vllm-inference-agent
+  initrd:
+    modules: [ecdh_generic, ecdsa_generic, nvidia]
+    prepare: [/usr/bin/nvidia-smi, -pm, '1']
+    binaries: [/usr/bin/nvidia-modprobe, /usr/lib64/libnvidia-ml.so.1]
+  qcow2_compression: zlib
   kernel_cmdline_append: swiotlb=4194304,any rd.driver.blacklist=nouveau modprobe.blacklist=nouveau nouveau.modeset=0
   resize: 80G
   cleanup:
@@ -47,7 +52,7 @@ attestation:
   reference_values: rekor
   rekor:
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     required: true
 
 resources:

@@ -39,7 +39,7 @@ class InferenceSurvivorDriverTests(unittest.TestCase):
             for name in ("disk_passphrase", "gateway_identity.seed"):
                 (state / "secrets" / name).write_text(service + name)
         self.case = FakeCase(work=self.root, state=self.root / "state", suite=self.root / "suite",
-            region="cn-beijing", checks={}, operator=Mock(), trustee=Mock(), command=Mock(), deploy=Mock(),
+            region="cn-beijing", checks={}, operator=Mock(), trustee=Mock(), trustee_action=Mock(), command=Mock(), deploy=Mock(),
             local_state=lambda name: copy.deepcopy(self.states[name]), cleanup=Mock(),
             connect=Mock(side_effect=lambda name, label: "beta-front" if name == self.beta else "group-front"))
         self.patches = [
@@ -71,6 +71,7 @@ class InferenceSurvivorDriverTests(unittest.TestCase):
         driver.oneclick.assert_called_once_with(self.case, 1, "debug", True, "nlb", "ohttp", "trustee")
         driver.release_selection.assert_called_once_with(self.case.suite / "prepare-inference-images/inference-debug", "cn-beijing")
         self.case.trustee.assert_called_once_with()
+        self.case.trustee_action.assert_called_once_with("install-nvat")
         self.assertEqual([call.args[2] for call in driver.validate_live.call_args_list], [2, 1])
         self.assertEqual({call.args for call in driver.infer.call_args_list}, {
             (endpoint,) for endpoint in ("group-front", "node-i-first", "node-i-second", "beta-front")

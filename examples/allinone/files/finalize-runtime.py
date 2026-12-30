@@ -13,7 +13,10 @@ import uuid
 
 def regular_files(root):
     """Do not follow package-provided directory or file symlinks."""
-    if root.is_symlink() or not root.is_dir():
+    if root.is_symlink():
+        return
+    if root.is_file():
+        yield root
         return
     for directory, children, files in os.walk(root, followlinks=False):
         children[:] = sorted(name for name in children
@@ -123,7 +126,7 @@ def main():
 
     # Keep all runtime and frontend build dependencies, including --dev mode.
     # Hard links preserve both package paths and work with readonly image roots.
-    shared = deduplicate(roots)
+    shared = deduplicate([node, *roots])
     report = {'schema': 'confidential-agent/allinone-compaction/v1',
               'npm_cache': npm, 'node_download_cache': node_cache,
               'deduplication': shared}

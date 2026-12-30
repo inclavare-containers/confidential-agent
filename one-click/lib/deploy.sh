@@ -80,16 +80,13 @@ install_shelter_rpm() {
   local pm
   is_root || die "Shelter is missing and installing the Shelter RPM requires root. Re-run as root, install Shelter first, or set CA_SHELTER_BIN."
   pm="$(package_manager)" || die "yum or dnf is required to install the Shelter RPM"
-  assert_shelter_upgrade_idle /usr/bin/shelter /usr/bin/shelter-slim
+  assert_shelter_upgrade_idle /usr/bin/shelter
   log "installing Shelter RPM: $rpm"
   local required installed operation=install
   required="$(rpm -qp --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}' "$rpm")"
   installed="$(rpm -q --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}' shelter 2>/dev/null || true)"
   [[ "$required" != "$installed" ]] || operation=reinstall
   "$pm" "$operation" -y "$rpm"
-  if [[ "${CA_MODE:-}" != deploy-openclaw || "${CA_IMAGE_SOURCE:-prebuilt}" == build ]]; then
-    "$pm" install -y libguestfs-tools-c
-  fi
 }
 
 needs_pep_binary() {

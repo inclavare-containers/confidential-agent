@@ -6,7 +6,7 @@ MODEL_ID="${OPENCLAW_VLLM_MODEL_ID:-Qwen/Qwen3.6-35B-A3B}"
 MODEL_DIR="${OPENCLAW_VLLM_MODEL_DIR:-/opt/models/Qwen3.6-35B-A3B}"
 SERVED_MODEL_NAME="${OPENCLAW_VLLM_SERVED_MODEL_NAME:-Qwen3.6-35B-A3B}"
 VLLM_PORT="${OPENCLAW_VLLM_PORT:-8090}"
-VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.28.0}"
+VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.36.0}"
 PYPI_INDEX_URL="${OPENCLAW_VLLM_PYPI_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}"
 NVIDIA_DRIVER_VERSION="${NVIDIA_DRIVER_VERSION:-580.82.07}"
 NVIDIA_DRIVER_URL="${NVIDIA_DRIVER_URL:-https://cn.download.nvidia.cn/tesla/${NVIDIA_DRIVER_VERSION}/NVIDIA-Linux-x86_64-${NVIDIA_DRIVER_VERSION}.run}"
@@ -16,7 +16,6 @@ CUDA_TOOLKIT_VERSION="${OPENCLAW_VLLM_CUDA_TOOLKIT_VERSION:-13.0.1}"
 CUDA_BUNDLED_DRIVER_VERSION="${OPENCLAW_VLLM_CUDA_BUNDLED_DRIVER_VERSION:-580.82.07}"
 CUDA_TOOLKIT_URL="${OPENCLAW_VLLM_CUDA_TOOLKIT_URL:-https://developer.download.nvidia.cn/compute/cuda/${CUDA_TOOLKIT_VERSION}/local_installers/cuda_${CUDA_TOOLKIT_VERSION}_${CUDA_BUNDLED_DRIVER_VERSION}_linux.run}"
 export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
-BUILD_POSTINSTALL_MARKER=/var/lib/cai/openclaw-vllm/build-postinstall.done
 
 ensure_openclaw_runtime_ownership() {
   if ! id -u openclaw >/dev/null 2>&1; then
@@ -29,12 +28,6 @@ ensure_openclaw_runtime_ownership() {
   chmod 0750 /home/openclaw/.openclaw
   chmod 0775 /workspace
 }
-
-if [[ -f "$BUILD_POSTINSTALL_MARKER" ]]; then
-  ensure_openclaw_runtime_ownership
-  echo "OpenClaw vLLM build postinstall already completed; fixed runtime ownership and skipped repeated mkosi postinstall pass"
-  exit 0
-fi
 
 ensure_build_dependencies() {
   local missing=()
@@ -269,12 +262,7 @@ cat >/usr/local/bin/cai-vllm-install-deps.sh <<'EOF'
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 PYPI_INDEX_URL="${OPENCLAW_VLLM_PYPI_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}"
-VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.28.0}"
-vllm_requirements=("vllm==$VLLM_VERSION")
-if [[ "$VLLM_VERSION" == "0.28.0" ]]; then
-  # Keep the multimodal processor compatible with this vLLM release.
-  vllm_requirements+=("transformers==5.22.0")
-fi
+VLLM_VERSION="${OPENCLAW_VLLM_VERSION:-0.36.0}"
 export PIP_CACHE_DIR="${PIP_CACHE_DIR:-/tmp/cai-pip-cache}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-/tmp/cai-uv-cache}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/tmp/cai-cache}"
@@ -296,14 +284,11 @@ restore_vllm_build_headers() {
 }
 vllm_deps_ready() {
   [[ -x /root/.venv/bin/python && -x /root/.venv/bin/vllm && -x /root/.venv/bin/ninja ]] || return 1
-  /root/.venv/bin/python - "${vllm_requirements[@]}" <<'PY' || return 1
+  /root/.venv/bin/python - "$VLLM_VERSION" <<'PY' || return 1
 from importlib.metadata import version
 import sys
 
-for requirement in sys.argv[1:]:
-    package, expected = requirement.split("==", 1)
-    if version(package) != expected:
-        raise SystemExit(1)
+sys.exit(version("vllm") != sys.argv[1])
 PY
   python3.11 - <<'PY' || return 1
 import importlib
@@ -328,7 +313,7 @@ cd /root
 if [[ ! -d .venv ]]; then
   uv venv --python 3.11
 fi
-uv pip install -i "$PYPI_INDEX_URL" --only-binary=:all: "${vllm_requirements[@]}" ninja
+uv pip install -i "$PYPI_INDEX_URL" --only-binary=:all: "vllm==$VLLM_VERSION" ninja
 cleanup_package_caches
 EOF
 chmod 0755 /usr/local/bin/cai-vllm-install-deps.sh
@@ -607,6 +592,4 @@ systemctl enable cai-modelscope-fetch.service
 systemctl enable cai-vllm.service
 systemctl enable cai-openclaw-gateway.service
 
-install -d -m 0755 "$(dirname "$BUILD_POSTINSTALL_MARKER")"
-touch "$BUILD_POSTINSTALL_MARKER"
 ensure_openclaw_runtime_ownership

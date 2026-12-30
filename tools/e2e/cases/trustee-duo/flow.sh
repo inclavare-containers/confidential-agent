@@ -129,30 +129,10 @@ capture_service_cloud() {
   }
   terraform_out="$WORK_DIR/$service-terraform-state.json"
   terraform -chdir="${SERVICE_TERRAFORM_DIR[$service]}" show -json >"$terraform_out"
-  SERVICE_BUCKET["$service"]="$(python3.11 - "$terraform_out" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as f:
-    state = json.load(f)
-
-def resources(module):
-    yield from module.get("resources") or []
-    for child in module.get("child_modules") or []:
-        yield from resources(child)
-
-root = ((state.get("values") or {}).get("root_module") or {})
-buckets = sorted({
-    str((item.get("values") or {}).get("bucket") or "").strip()
-    for item in resources(root)
-    if item.get("type") == "alicloud_oss_bucket" and item.get("name") == "shelter_images"
-})
-buckets = [bucket for bucket in buckets if bucket]
-if len(buckets) != 1:
-    raise SystemExit(f"expected exactly one Shelter image bucket, got {buckets}")
-print(buckets[0])
-PY
-)"
+  SERVICE_BUCKET["$service"]="$(jq -er '
+    [.values.root_module.resources[] | select(.type == "alicloud_oss_bucket") | .values.bucket]
+    | if length == 1 then .[0] else error("expected exactly one Shelter image bucket") end
+  ' "$terraform_out")"
   describe_out="$WORK_DIR/$service-instance.json"
   trustee_aliyun_cli ecs DescribeInstances \
     --RegionId "$REGION" \
@@ -172,7 +152,7 @@ PY
   record_file_as_block "$service imported image:" "$image_out" json
 }
 
-assert_trustee_guest_tng_28() {
+assert_trustee_guest_tng() {
   local service="$1"
   local host key output check
   host="$(state_value "$STATE_DIR" "$service" deploy.public_ip)"
@@ -184,9 +164,9 @@ assert_trustee_guest_tng_28() {
   }
   chmod 0600 "$key"
   wait_for_ssh "$host" "$key" 300
-  check="set -euo pipefail; rpm_nevra=\$(rpm -q trusted-network-gateway); test \"\$rpm_nevra\" = trusted-network-gateway-2.9.2-1.al8.x86_64; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); test \"\$tng_version\" = 'tng 2.9.2'; jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; curl -fsS http://127.0.0.1:50000/status/ >/dev/null; printf 'tng_rpm=%s\\ntng_version=%s\\ntng_config_schema=2.9.2\\n' \"\$rpm_nevra\" \"\$tng_version\""
+  check="set -euo pipefail; tng_sha=\$(sha256sum /usr/bin/tng | cut -d\  -f1); test \"\$tng_sha\" = e40bcd657d11abbc1ec86dc1d62f5f272466d0eb7a84c6cfae2908426e766ad8; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); test \"\$tng_version\" = 'tng 2.13.0'; jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; curl -fsS http://127.0.0.1:50000/status/ >/dev/null; printf 'tng_sha256=%s\\ntng_version=%s\\ntng_config_schema=2.13.0\\n' \"\$tng_sha\" \"\$tng_version\""
 
-  record_cmd "ssh $service '<assert Trustee guest TNG 2.8 config>'"
+  record_cmd "ssh $service '<assert Trustee guest TNG 2.13 config>'"
   ssh_guest "$key" "$host" "$check" >"$output"
   record_file_as_block "$service Trustee guest TNG runtime:" "$output" text
 }
@@ -221,13 +201,12 @@ assert_service_cloud_gone() {
   local service="$1"
   local deadline=$((SECONDS + ${2:-600}))
   while (( SECONDS < deadline )); do
-    local instances groups vpcs switches images state_count bucket_present=0
+    local instances groups vpcs switches images bucket_present=0
     instances="$(trustee_aliyun_cli ecs DescribeInstances --RegionId "$REGION" --InstanceIds "[\"${SERVICE_INSTANCE_ID[$service]}\"]" | jq -r '.TotalCount')"
     groups="$(trustee_aliyun_cli ecs DescribeSecurityGroups --RegionId "$REGION" --SecurityGroupIds "[\"${SERVICE_SECURITY_GROUP_ID[$service]}\"]" | jq -r '.TotalCount')"
     vpcs="$(trustee_aliyun_cli vpc DescribeVpcs --RegionId "$REGION" --VpcId "${SERVICE_VPC_ID[$service]}" | jq -r '.TotalCount')"
     switches="$(trustee_aliyun_cli vpc DescribeVSwitches --RegionId "$REGION" --VSwitchId "${SERVICE_VSWITCH_ID[$service]}" | jq -r '.TotalCount')"
     images="$(trustee_aliyun_cli ecs DescribeImages --Status ALL --RegionId "$REGION" --ImageId "${SERVICE_IMAGE_ID[$service]}" | jq -r '.TotalCount')"
-    state_count="$(terraform -chdir="${SERVICE_TERRAFORM_DIR[$service]}" state list | wc -l)"
     if assert_oss_bucket_absent "${SERVICE_BUCKET[$service]}"; then
       bucket_present=0
     else
@@ -238,7 +217,7 @@ assert_service_cloud_gone() {
         return "$bucket_status"
       fi
     fi
-    if [[ "$instances" == "0" && "$groups" == "0" && "$vpcs" == "0" && "$switches" == "0" && "$images" == "0" && "$state_count" == "0" && "$bucket_present" == "0" ]]; then
+    if [[ "$instances" == "0" && "$groups" == "0" && "$vpcs" == "0" && "$switches" == "0" && "$images" == "0" && ! -e "${SERVICE_TERRAFORM_DIR[$service]}" && "$bucket_present" == "0" ]]; then
       record "- $service instance, image, bucket, SG, vSwitch, VPC, and Terraform state are zero."
       return 0
     fi
@@ -371,7 +350,7 @@ reboot_openclaw_without_cli_sync() {
   sentinel="$(openssl rand -hex 24)"
   wait_for_ssh "$public_ip" "$key" 300
   before_boot="$(ssh_guest "$key" "$public_ip" 'cat /proc/sys/kernel/random/boot_id')"
-  expected_digest="$(sha256sum /usr/libexec/shelter/cryptpilot-fde-guest | awk '{print $1}')"
+  expected_digest="$(sha256sum "${SHELTER_LIBEXEC_DIR:-/usr/libexec/shelter}/cryptpilot-fde-guest" | awk '{print $1}')"
   guest_digest="$(ssh_guest "$key" "$public_ip" "sha256sum /usr/bin/cryptpilot-fde" | awk '{print $1}')"
   [[ "$guest_digest" == "$expected_digest" ]] || { echo "guest Cryptpilot differs from fde-guest" >&2; return 1; }
   ssh_guest "$key" "$public_ip" "install -d -m 0700 /var/lib/ca-e2e; printf '%s' '$sentinel' > /var/lib/ca-e2e/reboot-sentinel; sync"
@@ -561,8 +540,8 @@ run_case() {
   codex_generation_two="$(state_value "$STATE_DIR" codex mesh_generation)"
   ((openclaw_generation_two > openclaw_generation_one))
   [[ "$openclaw_generation_two" == "$codex_generation_two" ]]
-  assert_trustee_guest_tng_28 openclaw
-  assert_trustee_guest_tng_28 codex
+  assert_trustee_guest_tng openclaw
+  assert_trustee_guest_tng codex
 
   run_openclaw_conversation initial
   run_codex_conversation

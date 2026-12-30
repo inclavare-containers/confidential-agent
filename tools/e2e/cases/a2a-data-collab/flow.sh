@@ -8,36 +8,20 @@ data_collab_signing_enabled() {
 }
 
 resolve_data_collab_signer_pin() {
-  local issuer="${A2A_SIGNER_ISSUER:-${E2E_A2A_SIGNER_ISSUER:-}}"
-  local subject="${A2A_SIGNER_SUBJECT:-${E2E_A2A_SIGNER_SUBJECT:-}}"
-
-  if [[ (-z "$issuer" || -z "$subject") && -n "${CA_A2A_SIGSTORE_IDENTITY_TOKEN:-}" ]]; then
-    local decoded
-    decoded="$(
-      python3.11 <<'PY'
-import base64
-import json
+  local pins issuer subject
+  pins="$(PYTHONPATH="$ROOT_DIR/tools/e2e" python3.11 <<'PY'
 import os
-import sys
+from render_case import apply_a2a_signer_defaults
 
-token = os.environ.get("CA_A2A_SIGSTORE_IDENTITY_TOKEN", "").strip()
-parts = token.split(".")
-if len(parts) < 2:
-    sys.exit("CA_A2A_SIGSTORE_IDENTITY_TOKEN must be a JWT")
-payload = parts[1] + "=" * (-len(parts[1]) % 4)
-claims = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")).decode("utf-8"))
-print(claims.get("iss", ""))
-print(claims.get("sub", ""))
+context = dict(os.environ)
+apply_a2a_signer_defaults(context)
+issuer, subject = context["A2A_SIGNER_ISSUER"], context["A2A_SIGNER_SUBJECT"]
+if not issuer or not subject:
+    raise SystemExit("a2a-data-collab needs signer pins or a Sigstore OIDC token to derive them")
+print(issuer, subject, sep="\t")
 PY
-    )"
-    issuer="${issuer:-$(printf '%s\n' "$decoded" | sed -n '1p')}"
-    subject="${subject:-$(printf '%s\n' "$decoded" | sed -n '2p')}"
-  fi
-
-  if [[ -z "$issuer" || -z "$subject" ]]; then
-    echo "a2a-data-collab requires A2A_SIGNER_ISSUER/A2A_SIGNER_SUBJECT, E2E_A2A_SIGNER_*, or a JWT CA_A2A_SIGSTORE_IDENTITY_TOKEN with iss/sub claims." >&2
-    exit 2
-  fi
+  )"
+  IFS=$'\t' read -r issuer subject <<< "$pins"
   if [[ -z "${CA_A2A_SIGSTORE_IDENTITY_TOKEN:-}" && -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" && "${E2E_ALLOW_INTERACTIVE_SIGSTORE:-0}" != "1" ]]; then
     echo "a2a-data-collab signs AgentCards with cosign keyless; set CA_A2A_SIGSTORE_IDENTITY_TOKEN or run in a CI environment with OIDC token request envs." >&2
     exit 2
@@ -163,7 +147,7 @@ tail -n 200 /var/log/cai-a2a-data-collab.jsonl 2>/dev/null || true" >"$output" 2
   record_file_as_block "$label A2A data collaboration guest diagnostics:" "$output" text
 }
 
-assert_a2a_guest_tng_28_config() {
+assert_a2a_guest_tng_config() {
   local label="$1"
   local host="$2"
   local key="$3"
@@ -171,11 +155,11 @@ assert_a2a_guest_tng_28_config() {
   local check
 
   wait_for_ssh "$host" "$key" 300
-  check="set -euo pipefail; rpm_nevra=\$(rpm -q trusted-network-gateway); test \"\$rpm_nevra\" = trusted-network-gateway-2.9.2-1.al8.x86_64; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); test \"\$tng_version\" = 'tng 2.9.2'; jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; printf 'tng_rpm=%s\\ntng_version=%s\\ntng_config_schema=2.9.2\\n' \"\$rpm_nevra\" \"\$tng_version\""
+  check="set -euo pipefail; tng_sha=\$(sha256sum /usr/bin/tng | cut -d\  -f1); test \"\$tng_sha\" = e40bcd657d11abbc1ec86dc1d62f5f272466d0eb7a84c6cfae2908426e766ad8; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); test \"\$tng_version\" = 'tng 2.13.0'; jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; printf 'tng_sha256=%s\\ntng_version=%s\\ntng_config_schema=2.13.0\\n' \"\$tng_sha\" \"\$tng_version\""
 
-  record_cmd "ssh $label '<assert TNG 2.8 A2A config>'"
+  record_cmd "ssh $label '<assert TNG 2.13 A2A config>'"
   ssh_guest "$key" "$host" "$check" >"$output"
-  record_file_as_block "$label TNG 2.8 A2A config:" "$output" text
+  record_file_as_block "$label TNG 2.13 A2A config:" "$output" text
 }
 
 assert_a2a_connect_boundary() {
@@ -347,7 +331,11 @@ run_case() {
       --signer-issuer "$A2A_SIGNER_ISSUER" \
       --signer-subject "${A2A_SIGNER_SUBJECT}-wrong" \
       "http://$data_owner_ip:8089/.well-known/agent-card.json"
-    wait_for_a2a_peer_state "$analyst_ip" wrong-data-owner error "signature|verify|certificate|identity" 300
+    jq -e '.peers[] | select(.alias == "wrong-data-owner") |
+      .cli_preview == null and .cli_preview_error.kind == "signature_failed" and
+      (.cli_preview_error.message | contains("expected SAN value"))' "$ANALYST_STATE_DIR/a2a.json"
+    record "- CLI rejected the wrong Data Owner signer."
+    wait_for_a2a_peer_state "$analyst_ip" wrong-data-owner error "expected SAN value" 300
     ca_run "$ANALYST_STATE_DIR" a2a remove wrong-data-owner
 
     ca_run "$ANALYST_STATE_DIR" a2a add \
@@ -361,6 +349,9 @@ run_case() {
       --signer-issuer "$A2A_SIGNER_ISSUER" \
       --signer-subject "$A2A_SIGNER_SUBJECT" \
       "http://$analyst_ip:8089/.well-known/agent-card.json"
+    jq -e '.peers[] | select(.alias == "data-owner") | .cli_preview.verified and .cli_preview.card_summary.signed' "$ANALYST_STATE_DIR/a2a.json"
+    jq -e '.peers[] | select(.alias == "analyst") | .cli_preview.verified and .cli_preview.card_summary.signed' "$DATA_OWNER_STATE_DIR/a2a.json"
+    record "- CLI verified the signed cards for both peers."
   else
     ca_run "$ANALYST_STATE_DIR" a2a add \
       --alias data-owner \
@@ -374,8 +365,8 @@ run_case() {
   wait_for_status_service_ready "$ANALYST_STATE_DIR" analyst-agent 900
   wait_for_a2a_peer_state "$analyst_ip" data-owner ok "" 300
   wait_for_a2a_peer_state "$data_owner_ip" analyst ok "" 300
-  assert_a2a_guest_tng_28_config analyst "$analyst_ip" "$analyst_key"
-  assert_a2a_guest_tng_28_config data-owner "$data_owner_ip" "$data_owner_key"
+  assert_a2a_guest_tng_config analyst "$analyst_ip" "$analyst_key"
+  assert_a2a_guest_tng_config data-owner "$data_owner_ip" "$data_owner_key"
   assert_a2a_connect_boundary analyst "$analyst_ip" "$analyst_key" data-owner
   assert_a2a_connect_boundary data-owner "$data_owner_ip" "$data_owner_key" analyst
   ca_run "$ANALYST_STATE_DIR" status --live | tee "$WORK_DIR/status-live.txt"

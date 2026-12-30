@@ -12,12 +12,12 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / 'examples/hermes-agent/files/install-hermes-agent-runtime.sh'
-BASE = 'https://github.com/astral-sh/python-build-standalone/releases/download/20260901/'
-NAME = 'cpython-3.14.7+20260901-x86_64-unknown-linux-gnu-install_only'
+BASE = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261021/'
+NAME = 'cpython-3.14.9+20261021-x86_64-unknown-linux-gnu-install_only'
 SOURCE = {'url': BASE + NAME + '.tar.gz',
-          'sha256': '0ab3305457051cd3e7c031857e005f1bda17c218a1990567dacaaac6dd1d14f0'}
+          'sha256': 'dfa4c5a40c47f338f41658017be550c72247c391e6bfb1fa4da03ebc8451abdf'}
 SELECTED = {'url': BASE + NAME + '_stripped.tar.gz',
-            'sha256': '3959f92825141e04adf44982d3a83ee57af0877e893b0796e04c1468749d9b04'}
+            'sha256': '561e91c1cadf30e84aec94d1917384ae3267e5f3e6e135e51fd1578bb19f4064'}
 
 
 @unittest.skipUnless(sys.platform == 'linux' and platform.machine() == 'x86_64',
@@ -33,7 +33,7 @@ class CompactPythonTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def fixture(self, root):
-        lock = {'packages': {'python': {'version': '3.14.7+20260901', 'artifacts': {
+        lock = {'packages': {'python': {'version': '3.14.9+20261021', 'artifacts': {
             'linux-x64': copy.deepcopy(SOURCE), 'linux-arm64': {'keep': 'unchanged'}}},
             'node': {'version': '26.7.0', 'keep': 'unchanged'}}, 'schema': 1}
         path = root / 'repo/pm/lock.json'

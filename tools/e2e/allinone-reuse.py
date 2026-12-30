@@ -23,7 +23,7 @@ import urllib.request
 from probes.native_service import connected
 from resource_ledger import record_service
 
-CRYPTPILOT_GUEST_SHA256 = "2a0d2793b167d18600af103af810fb2bded78a61add99be786a909679d79fece"
+CRYPTPILOT_GUEST_SHA256 = "cc7528c6025455753c4380168d9af50771004368217aa027775a08607d9cd399"
 
 
 def run(command, evidence, timeout=1800, success=True, env=None):
@@ -346,10 +346,10 @@ print(json.dumps(actual))
         if runtime["harness"] == "codex":
             # `exec` and explicit app-server bypass the default daemon startup,
             # so they cannot detect missing process-management tools such as ps.
-            command = '''set -e; work=$(mktemp -d /tmp/codex-startup.XXXXXX); trap 'rm -rf "$work"' EXIT
-cai-agent --no-alt-screen --sandbox read-only -C "$work" -c "projects.\\"$work\\".trust_level=\\"trusted\\""'''
+            command = "cai-agent --no-alt-screen --sandbox read-only -C /opt/data/allinone/workspace"
             self.interactive("codex-default-startup", command,
-                             [{"expect": "OpenAI Codex", "send": "/exit\r", "key_delay": 0.1}],
+                             [{"expect": "OpenAI Codex"},
+                              {"expect": self.probe["native_service"]["model"], "send": "/exit\r", "key_delay": 0.1}],
                              exit_code=0)
         if self.probe.get("interactive"):
             self.interactive("pty-harness", self.probe["interactive"]["command"],
@@ -676,7 +676,7 @@ def cryptpilot_boot_evidence(consumer, label, boot_id, console, require_resize=F
     digest = consumer.ssh(label + "-cryptpilot-sha256", "sha256sum /usr/bin/cryptpilot-fde").stdout.split()[0].decode()
     assert digest == CRYPTPILOT_GUEST_SHA256, "actual guest Cryptpilot differs from the official pinned ELF"
     version = consumer.ssh(label + "-cryptpilot-version", "/usr/bin/cryptpilot-fde --version").stdout.decode()
-    assert version.splitlines() and version.splitlines()[0] == "cryptpilot-fde 0.9.3", "actual guest Cryptpilot version differs"
+    assert version.splitlines() and version.splitlines()[0] == "cryptpilot-fde 0.10.0", "actual guest Cryptpilot version differs"
     probe = Path(__file__).parent / "probes/cryptpilot-filesystems.py"
     filesystem = consumer.ssh(label + "-filesystems", "python3.11 -c " + shlex.quote(probe.read_text()))
     evidence = json.loads(filesystem.stdout)
@@ -699,7 +699,8 @@ def reboot(consumer, aliyun):
     cryptpilot_boot_evidence(consumer, "first-boot", before, console, require_resize=True)
     endpoints = consumer.directory_ports("endpoints-before-reboot")
     marker = secrets.token_hex(32)
-    consumer.ssh("persistent-write", "printf '%s\\n' " + shlex.quote(marker) + " > /opt/data/allinone/reboot-marker; sync")
+    marker_file = "/opt/data/allinone/reboot-marker"
+    consumer.ssh("persistent-write", f"printf '%s\\n' {shlex.quote(marker)} > {marker_file} && sync -f {marker_file}")
     state = json.loads((consumer.directory / "state.json").read_text())
     cloud = state["deploy"]
     region = consumer.spec["deploy"]["region"]
@@ -717,7 +718,7 @@ def reboot(consumer, aliyun):
         if result.returncode == 0 and result.stdout.strip() != before:
             after = result.stdout.strip()
             assert after, "guest boot ID is empty after reboot"
-            consumer.ssh("persistent-after", "grep -Fx " + shlex.quote(marker) + " /opt/data/allinone/reboot-marker")
+            consumer.ssh("persistent-after", f"grep -Fx {shlex.quote(marker)} {marker_file}")
             consumer.ssh("runtime-after", "systemctl is-active cai-allinone.service cai-ssh.service")
             console = capture_boot_console(consumer, aliyun, "reboot-console", after)
             cryptpilot_boot_evidence(consumer, "reboot", after, console)

@@ -11,10 +11,10 @@ cat > "$work/bin/shelter" <<'SHELTER'
 set -euo pipefail
 printf '%s\n' "$*" >> "$TEST_WORK/shelter-calls"
 case "$*" in
-  'rm --help')
-    [[ "$TEST_FAULT" == removal ]] || printf '%s\n' '  -f, --force'
+  'cloud rm --help')
+    [[ "$TEST_FAULT" == removal ]] || printf '%s\n' '  <INSTANCE>'
     ;;
-  'network update --help')
+  'cloud network update --help')
     [[ "$TEST_FAULT" == network ]] || printf '%s\n' '  -c, --config <FILE>'
     ;;
   '--version') printf '%s\n' 'shelter 0.3.2' ;;
@@ -54,7 +54,7 @@ for mode in cleanup cleanup-openclaw-vllm cleanup-vllm-inference; do
         bash "$work/runner" > "$work/output" 2>&1 || status=$?
       if [[ "$fault" == none ]]; then
         [[ "$status" == 0 ]] || { cat "$work/output" >&2; exit 1; }
-        printf '%s\n' 'rm --help' 'network update --help' '--version' > "$work/expected"
+        printf '%s\n' 'cloud rm --help' 'cloud network update --help' '--version' > "$work/expected"
         cmp "$work/expected" "$work/shelter-calls"
       else
         [[ "$status" != 0 ]] || { echo "cleanup accepted missing capability: $fault" >&2; exit 1; }
@@ -68,12 +68,7 @@ for mode in cleanup cleanup-openclaw-vllm cleanup-vllm-inference; do
   done
 done
 
-# Build/deploy keeps the existing pinned Cryptpilot contract.
-if PATH="$work/bin:$PATH" TEST_WORK="$work" \
-    bash "$repo/hack/check-shelter.sh" "$work/bin/shelter" > "$work/build-output" 2>&1; then
-  echo 'build preflight accepted an unsupported Cryptpilot version' >&2
-  exit 1
-fi
-[[ -s "$work/cryptpilot-calls" ]]
-grep -Fq 'Cryptpilot host 0.9.3' "$work/build-output"
-printf '%s\n' 'Shelter cleanup capability checks and unchanged build version gate: PASS'
+PATH="$work/bin:$PATH" TEST_WORK="$work" TEST_FAULT=none \
+  bash "$repo/hack/check-shelter.sh" "$work/bin/shelter"
+[[ ! -e "$work/cryptpilot-calls" ]]
+printf '%s\n' 'Shelter cloud operations work without native builder tools: PASS'

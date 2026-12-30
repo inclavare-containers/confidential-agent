@@ -204,7 +204,7 @@ a2a:
     mode: sigstore-keyless
     required: true
     expected_issuer: https://token.actions.githubusercontent.com
-    expected_subject: repo:org/repo:ref:refs/heads/main
+    expected_subject: https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main
 ```
 
 `deploy` / `inject` 阶段会调用原生 `cosign sign-blob`，对去掉 `signatures` 字段后的 canonical AgentCard JWS signing input 签名，并把 Sigstore bundle 写入 `signatures[].header["x-confidential-agent-sigstore-bundle"]`。
@@ -212,17 +212,17 @@ a2a:
 非交互式 CI 建议设置：
 
 ```bash
-export CA_A2A_SIGSTORE_IDENTITY_TOKEN="$OIDC_JWT"
+export CA_A2A_SIGSTORE_IDENTITY_TOKEN=/run/secrets/sigstore-identity
 ```
 
-该变量会传给 `cosign sign-blob --identity-token`。没有 identity token 或 CI OIDC 环境时，keyless signing 可能进入交互式登录，不适合自动化 E2E。
+AgentCard 的签名和验签不使用构建镜像时配置的 `COSIGN_KEY`。签名时，cosign 通过 `--identity-token` 读取令牌文件。没有 identity token 或 CI OIDC 环境时，keyless signing 可能进入交互式登录，不适合自动化 E2E。
 
 对端消费签名 AgentCard 时，必须在 `a2a add` 中配置 signer pin 才会验签：
 
 ```bash
 confidential-agent a2a add --alias data-owner \
   --signer-issuer https://token.actions.githubusercontent.com \
-  --signer-subject repo:org/repo:ref:refs/heads/main \
+  --signer-subject https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main \
   http://203.0.113.20:8089/.well-known/agent-card.json
 ```
 
@@ -266,7 +266,7 @@ daemon fetch peer AgentCard 后按顺序处理：
 ```bash
 confidential-agent a2a add --alias data-owner \
   --signer-issuer https://token.actions.githubusercontent.com \
-  --signer-subject repo:org/repo:ref:refs/heads/main \
+  --signer-subject https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main \
   http://203.0.113.20:8089/.well-known/agent-card.json
 ```
 
@@ -418,7 +418,7 @@ E2E 覆盖的基础设施路径：
 2. 两边添加 operator peering。
 3. 两边交换服务公网 IP 并添加 peer peering。
 4. 默认运行 unsigned AgentCard 流程，不需要 OIDC token；设置 `E2E_A2A_SIGNING=1` 后才开启 Sigstore Keyless signing。
-5. signed 模式下，`a2a add` 使用 signer pin 校验 peer AgentCard；脚本还会先用错误 signer subject 添加临时 peer，确认 daemon 严格拒绝。
+5. signed 模式下，`a2a add` 使用 signer pin 校验 peer AgentCard；脚本还会先用错误 signer subject 添加临时 peer，确认 CLI 预览和 daemon 都拒绝错误身份，再检查两端接受正确身份。
 6. daemon 通过 AgentCard、Rekor metadata 和可选 signer pin 生成 TNG ingress。
 7. Analyst 应用通过 `/etc/cai/service-directory.json` 找到 `data-owner`，发起真实 A2A 调用。
 8. Probe 通过 `connect start` 暴露 Analyst 的 `/a2a`，发送自然语言任务并验证结果。
@@ -440,7 +440,7 @@ Probe 代码在 [`tools/e2e/probes/a2a-data-collab-probe.mjs`](../../tools/e2e/p
 
 ### 6.4 运行方式
 
-默认 unsigned 模式需要 Aliyun、DashScope 和 Rekor。`cosign`/`rekor-cli` 由 cagent 和 Shelter RPM 提供，不需要在部署机单独安装：
+默认 unsigned 模式需要 Aliyun、DashScope 和 Rekor。`cosign`/`rekor-cli` 由 cagent RPM 提供，不需要在部署机单独安装：
 
 ```bash
 export ALICLOUD_ACCESS_KEY='...'
@@ -458,14 +458,14 @@ tools/e2e/run.sh a2a-data-collab
 
 ```bash
 export E2E_A2A_SIGNING=1
-export CA_A2A_SIGSTORE_IDENTITY_TOKEN="$OIDC_JWT"
+export CA_A2A_SIGSTORE_IDENTITY_TOKEN=/run/secrets/sigstore-identity
 ```
 
-如果不设置 `A2A_SIGNER_ISSUER` / `A2A_SIGNER_SUBJECT`，runner 会从 `CA_A2A_SIGSTORE_IDENTITY_TOKEN` 的 JWT payload 中读取 `iss` / `sub`。也可以显式覆盖：
+`CA_A2A_SIGSTORE_IDENTITY_TOKEN` 可指向受保护的令牌文件（绝对路径），也接受 JWT。使用面向 `sigstore` 的短期令牌，部署签名时令牌必须仍在有效期内。固定预期身份时以证书的 SAN 为准。GitHub Actions 签发的证书使用工作流 URI，测试脚本从 `job_workflow_ref` 推导该 URI。也可以显式指定签发方和证书身份。
 
 ```bash
 export A2A_SIGNER_ISSUER='https://token.actions.githubusercontent.com'
-export A2A_SIGNER_SUBJECT='repo:org/repo:ref:refs/heads/main'
+export A2A_SIGNER_SUBJECT='https://github.com/org/repo/.github/workflows/deploy.yml@refs/heads/main'
 ```
 
 ## 7. CLI 与运行状态

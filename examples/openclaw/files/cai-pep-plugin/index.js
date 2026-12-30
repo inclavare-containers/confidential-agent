@@ -110,16 +110,6 @@ function submitIntent(socketPath, payload, timeoutMs = 120000) {
   });
 }
 
-// Internal protocol shared with patch-openclaw-cai-pep.js. Tickets are one-use
-// and bounded; rejected or pending approvals never open the PEP socket.
-const deferredExecs = globalThis[Symbol.for("confidential-agent.cai-pep.tickets")] ??= new Map();
-globalThis[Symbol.for("confidential-agent.cai-pep.resolve")] ??= async (ticket, params) => {
-  const entry = deferredExecs.get(ticket.caiPepDeferredId);
-  deferredExecs.delete(ticket.caiPepDeferredId);
-  if (!entry || Date.now() - entry.createdAt > 300000) throw new Error("cai-pep execution ticket expired");
-  return entry.execute(params);
-};
-
 const plugin = {
   id: "cai-pep",
   name: "CAI PEP",
@@ -128,69 +118,48 @@ const plugin = {
 
   register(api) {
     api.logger.info("cai-pep plugin registered");
-    api.on("before_tool_call", async (event, ctx) => {
-      if (event?.toolName !== "exec") {
-        return {};
-      }
+    const topLevel = api.config?.confidentialAgent ?? {};
+    const pluginConfig = api.pluginConfig ?? {};
+    const socketPath =
+      pluginConfig.socketPath ??
+      topLevel.pepSocket ??
+      "/run/cai/pep.sock";
+    const pepRequired = pluginConfig.pepRequired ?? topLevel.pepRequired ?? true;
+    const defaultWorkdir =
+      pluginConfig.defaultWorkdir ?? topLevel.defaultWorkdir ?? "/workspace";
 
-      const topLevel = api.config?.confidentialAgent ?? {};
-      const pluginConfig = api.pluginConfig ?? {};
-      const socketPath =
-        pluginConfig.socketPath ??
-        topLevel.pepSocket ??
-        "/run/cai/pep.sock";
-      const pepRequired = pluginConfig.pepRequired ?? topLevel.pepRequired ?? true;
-      const defaultWorkdir =
-        pluginConfig.defaultWorkdir ?? topLevel.defaultWorkdir ?? "/workspace";
-
-      const command = normalizeCommand(event?.params);
-      const workdir = normalizeWorkdir(event?.params, defaultWorkdir);
-      if (!command.trim()) {
-        return {
-          block: true,
-          blockReason: "cai-pep: exec command is empty",
-        };
+    // OpenClaw calls the exec implementation only after its hooks, approvals
+    // and scheduler have admitted the call with the final parameters.
+    globalThis[Symbol.for("confidential-agent.cai-pep.resolve")] = async (ctx, finalParams) => {
+      const finalCommand = normalizeCommand(finalParams);
+      if (!finalCommand.trim()) throw new Error("cai-pep: exec command is empty");
+      const payload = buildRequest({ command: finalCommand,
+        workdir: normalizeWorkdir(finalParams, defaultWorkdir), ctx, socketPath });
+      let response;
+      try {
+        response = await submitIntent(socketPath, payload, pluginConfig.responseTimeoutMs ?? 240000);
+      } catch (error) {
+        api.logger.error?.(`cai-pep request failed: ${error.message}`);
+        if (!pepRequired) return undefined;
+        throw new Error(`cai-pep unavailable: ${error.message}`);
       }
-
-      // The hook may still be followed by OpenClaw approval gates. Only publish
-      // a cloneable ticket here; the patched runtime consumes it after approval.
-      const id = crypto.randomUUID();
-      const now = Date.now();
-      for (const [key, entry] of deferredExecs) {
-        if (now - entry.createdAt > 300000 || deferredExecs.size >= 1024) deferredExecs.delete(key);
+      if (response?.error) {
+        const reason = response.error.audit_id
+          ? `${response.error.message} (audit_id=${response.error.audit_id})`
+          : response.error.message;
+        throw new Error(`cai-pep deny: ${reason}`);
       }
-      deferredExecs.set(id, { createdAt: now, async execute(finalParams) {
-        const finalCommand = normalizeCommand(finalParams);
-        if (!finalCommand.trim()) throw new Error("cai-pep: exec command is empty");
-        const payload = buildRequest({ command: finalCommand,
-          workdir: normalizeWorkdir(finalParams, defaultWorkdir), ctx, socketPath });
-        let response;
-        try {
-          response = await submitIntent(socketPath, payload, pluginConfig.responseTimeoutMs ?? 240000);
-        } catch (error) {
-          api.logger.error?.(`cai-pep request failed: ${error.message}`);
-          if (!pepRequired) return undefined;
-          throw new Error(`cai-pep unavailable: ${error.message}`);
-        }
-        if (response?.error) {
-          const reason = response.error.audit_id
-            ? `${response.error.message} (audit_id=${response.error.audit_id})`
-            : response.error.message;
-          throw new Error(`cai-pep deny: ${reason}`);
-        }
-        const result = response?.result;
-        if (response?.id !== payload.id || result?.status !== "ok" || result?.decision !== "allow" ||
-            typeof result.stdout !== "string" || typeof result.stderr !== "string" ||
-            !Number.isInteger(result.exit_code) || typeof result.audit_id !== "string" || !result.audit_id ||
-            !Number.isFinite(result.duration_ms) || result.duration_ms < 0 ||
-            !((result.backend === "docker" && result.sandbox_profile === "default-docker") ||
-              (result.backend === "host-attestation" && result.sandbox_profile === "attestation-helper"))) {
-          throw new Error("cai-pep returned an invalid result payload");
-        }
-        return mapExecResult(result);
-      } });
-      return { result: { caiPepDeferredId: id } };
-    });
+      const result = response?.result;
+      if (response?.id !== payload.id || result?.status !== "ok" || result?.decision !== "allow" ||
+          typeof result.stdout !== "string" || typeof result.stderr !== "string" ||
+          !Number.isInteger(result.exit_code) || typeof result.audit_id !== "string" || !result.audit_id ||
+          !Number.isFinite(result.duration_ms) || result.duration_ms < 0 ||
+          !((result.backend === "docker" && result.sandbox_profile === "default-docker") ||
+            (result.backend === "host-attestation" && result.sandbox_profile === "attestation-helper"))) {
+        throw new Error("cai-pep returned an invalid result payload");
+      }
+      return mapExecResult(result);
+    };
   },
 };
 

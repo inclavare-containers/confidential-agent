@@ -12,13 +12,13 @@ from inference_case import validate_debug_gpu
 class GpuDebugDiagnosticTests(unittest.TestCase):
     def test_native_queries_require_confidential_mode_without_devtools(self):
         for cc, devtools, version, valid in [
-            (b"CC status: ON\n", b"DevTools Mode: OFF\n", b"0.28.0\n", True),
-            (b" CC status : ON\n", b"DevTools mode : OFF\n", b"0.28.0\n", True),
-            (b"CC status: OFF\n", b"DevTools Mode: OFF\n", b"0.28.0\n", False),
-            (b"CC status: ON\n", b"DevTools Mode: ON\n", b"0.28.0\n", False),
-            (b"", b"DevTools Mode: OFF\n", b"0.28.0\n", False),
-            (b"CC status: N/A\n", b"DevTools Mode: OFF\n", b"0.28.0\n", False),
-            (b"unrelated On\n", b"DevTools Mode: OFF\n", b"0.28.0\n", False),
+            (b"CC status: ON\n", b"DevTools Mode: OFF\n", b"0.36.0\n", True),
+            (b" CC status : ON\n", b"DevTools mode : OFF\n", b"0.36.0\n", True),
+            (b"CC status: OFF\n", b"DevTools Mode: OFF\n", b"0.36.0\n", False),
+            (b"CC status: ON\n", b"DevTools Mode: ON\n", b"0.36.0\n", False),
+            (b"", b"DevTools Mode: OFF\n", b"0.36.0\n", False),
+            (b"CC status: N/A\n", b"DevTools Mode: OFF\n", b"0.36.0\n", False),
+            (b"unrelated On\n", b"DevTools Mode: OFF\n", b"0.36.0\n", False),
             (b"CC status: ON\n", b"DevTools Mode: OFF\n", b"0.27.0\n", False),
         ]:
             with self.subTest(cc=cc, devtools=devtools, version=version):

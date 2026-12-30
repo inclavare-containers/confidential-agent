@@ -38,7 +38,7 @@ for entry in one-click e2e; do
     operation=install
     [[ "$fixture_installed" != same ]] || operation=reinstall
     [[ "$(head -1 "$fixture/$entry-$fixture_installed")" == "$operation -y $fixture/shelter.rpm" ]]
-    [[ "$(tail -1 "$fixture/$entry-$fixture_installed")" == 'install -y libguestfs-tools-c' ]]
+    [[ "$(wc -l < "$fixture/$entry-$fixture_installed")" -eq 1 ]]
   done
 done
 printf '%s\n' 'Stable-version Shelter payload reinstall: PASS'

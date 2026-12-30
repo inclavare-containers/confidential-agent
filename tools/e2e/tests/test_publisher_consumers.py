@@ -48,7 +48,7 @@ class PublisherConsumersTest(unittest.TestCase):
                 fixture = source / name
                 fixture.mkdir(parents=True)
                 payload = {'images': [{'region': 'cn-beijing', 'image_id': 'm-published'}],
-                           'manifest': {'manifest_digest': 'sha256:' + 'a' * 64}}
+                           'expected': {'manifest_digest': 'sha256:' + 'a' * 64}}
                 (fixture / 'image-release.json').write_text(json.dumps(payload))
                 (fixture / 'image-release.sha256').write_text(
                     'sha256:' + hashlib.sha256((fixture / 'image-release.json').read_bytes()).hexdigest())
@@ -96,7 +96,7 @@ class PublisherConsumersTest(unittest.TestCase):
                         directory = state / 'services' / service
                         directory.mkdir(parents=True)
                         rendered = directory / 'shelter.yaml'
-                        rendered.write_text('security:\n  harden:\n    enabled: true\n    mode: '
+                        rendered.write_text('artifact:\n  security:\n    harden:\n      enabled: true\n      mode: '
                                             + ('full' if service == 'allinone-hardened-builder' else 'partial') + '\n')
                         contract = json.loads((spec.parent / 'runtime-contract.json').read_text())
                         contract['image_variant'] = 'release'

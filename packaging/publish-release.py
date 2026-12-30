@@ -62,7 +62,7 @@ def main():
         oci = json.loads(subprocess.check_output([
             'oras', 'manifest', 'fetch', '--registry-config', str(config), index['oci_reference']]))
         raw = json.loads((directory / 'image-release.json').read_text())
-        assert oci['artifactType'] == 'application/vnd.shelter.artifact.v1'
+        assert oci['artifactType'] == 'application/vnd.shelter.artifact'
         assert oci['annotations']['io.shelter.manifest.digest'] == raw['expected']['manifest_digest'], \
             'Official OCI artifact differs from image-release.json'
     write_manifest(directory, manifest)

@@ -438,16 +438,16 @@ run_case() {
   wait_for_ssh "$cmaas_ip" "$cmaas_key" 300
   wait_for_ssh "$agent_ip" "$agent_key" 300
   local tng_runtime_check
-  # libtdx-verify remains intentional for attestation-challenge-client; TNG itself comes from the 2.8 RPM.
-  tng_runtime_check="set -euo pipefail; test -e /usr/lib64/libsgx_dcap_quoteverify.so.1; echo dcap_quoteverify=present; rpm_nevra=\$(rpm -q trusted-network-gateway); echo tng_rpm=\$rpm_nevra; test \"\$rpm_nevra\" = trusted-network-gateway-2.9.2-1.al8.x86_64; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); echo tng_version=\$tng_version; test \"\$tng_version\" = 'tng 2.9.2'; echo tng_hash=\$(sha256sum /usr/bin/tng | cut -d' ' -f1); jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; echo tng_config_schema=2.9.2; curl -fsS http://127.0.0.1:50000/status/ >/tmp/confidential-agent-tng-status.json; echo tng_status=ok; enabled=\$(systemctl is-enabled trusted-network-gateway.service || true); echo tng_enabled=\$enabled; test \"\$enabled\" = disabled; systemctl is-active trusted-network-gateway.service"
+  # libtdx-verify remains intentional for attestation-challenge-client; TNG is staged from the pinned release.
+  tng_runtime_check="set -euo pipefail; test -e /usr/lib64/libsgx_dcap_quoteverify.so.1; echo dcap_quoteverify=present; tng_sha=\$(sha256sum /usr/bin/tng | cut -d\  -f1); echo tng_sha256=\$tng_sha; test \"\$tng_sha\" = e40bcd657d11abbc1ec86dc1d62f5f272466d0eb7a84c6cfae2908426e766ad8; tng_version=\$(/usr/bin/tng --version | sed -n '1p'); echo tng_version=\$tng_version; test \"\$tng_version\" = 'tng 2.13.0'; echo tng_hash=\$(sha256sum /usr/bin/tng | cut -d' ' -f1); jq -e '([(.add_ingress // [])[], (.add_egress // [])[]]) as \$routes | (\$routes | length > 0) and (\$routes | all(.rats_tls.multiplex == true)) and ([\$routes[] | select(.verify? != null)] | length > 0) and ([\$routes[] | select(.verify? != null)] | all(.verify.as_type == \"builtin\" and .verify.attestation_policy.type == \"path\" and ((.verify | has(\"policy\")) | not) and ((.verify | has(\"policy_ids\")) | not)))' /etc/tng/config.json >/dev/null; echo tng_config_schema=2.13.0; curl -fsS http://127.0.0.1:50000/status/ >/tmp/confidential-agent-tng-status.json; echo tng_status=ok; enabled=\$(systemctl is-enabled trusted-network-gateway.service || true); echo tng_enabled=\$enabled; test \"\$enabled\" = disabled; systemctl is-active trusted-network-gateway.service"
   record_cmd "ssh cmaas '<tng runtime check>'"
   ssh_guest "$cmaas_key" "$cmaas_ip" "$tng_runtime_check" >"$WORK_DIR/cmaas-tng-runtime.txt"
   record_file_as_block "CMaaS TNG runtime state:" "$WORK_DIR/cmaas-tng-runtime.txt" text
   grep -Fx 'dcap_quoteverify=present' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
-  grep -Fx 'tng_rpm=trusted-network-gateway-2.9.2-1.al8.x86_64' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
-  grep -Fx 'tng_version=tng 2.9.2' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
+  grep -Fx 'tng_sha256=e40bcd657d11abbc1ec86dc1d62f5f272466d0eb7a84c6cfae2908426e766ad8' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
+  grep -Fx 'tng_version=tng 2.13.0' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
   grep -E '^tng_hash=' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
-  grep -Fx 'tng_config_schema=2.9.2' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
+  grep -Fx 'tng_config_schema=2.13.0' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
   grep -Fx 'tng_status=ok' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
   grep -Fx 'tng_enabled=disabled' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
   grep -Fx 'active' "$WORK_DIR/cmaas-tng-runtime.txt" >/dev/null
@@ -455,10 +455,10 @@ run_case() {
   ssh_guest "$agent_key" "$agent_ip" "$tng_runtime_check" >"$WORK_DIR/agent-tng-runtime.txt"
   record_file_as_block "Agent TNG runtime state:" "$WORK_DIR/agent-tng-runtime.txt" text
   grep -Fx 'dcap_quoteverify=present' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
-  grep -Fx 'tng_rpm=trusted-network-gateway-2.9.2-1.al8.x86_64' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
-  grep -Fx 'tng_version=tng 2.9.2' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
+  grep -Fx 'tng_sha256=e40bcd657d11abbc1ec86dc1d62f5f272466d0eb7a84c6cfae2908426e766ad8' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
+  grep -Fx 'tng_version=tng 2.13.0' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
   grep -E '^tng_hash=' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
-  grep -Fx 'tng_config_schema=2.9.2' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
+  grep -Fx 'tng_config_schema=2.13.0' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
   grep -Fx 'tng_status=ok' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
   grep -Fx 'tng_enabled=disabled' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
   grep -Fx 'active' "$WORK_DIR/agent-tng-runtime.txt" >/dev/null
@@ -514,7 +514,7 @@ run_case() {
   assert_file_contains "$WORK_DIR/agent-client-output.json" '"tee_attest"' "tee_attest tool call"
   record "- natural-language CMaaS agent called memory, audit, and TEE attestation MCP tools."
 
-  # Prove that TNG 2.8 consumes verify.attestation_policy instead of silently
+  # Prove that TNG 2.13 consumes verify.attestation_policy instead of silently
   # falling back to hardware_only. Replacing the referenced policy with a
   # valid always-deny appraisal must reject a fresh RA-TLS handshake.
   local deny_policy_b64 deny_probe_succeeded

@@ -14,7 +14,7 @@ assert_codex_secret_rendering() {
     done
   done
   grep -Fq "wire_api = \"responses\"" "$CODEX_DIR/secrets/config.toml"
-  grep -Fq "packages: [ca-certificates, curl, git, jq, nodejs, npm, procps-ng, tar, xz]" "$spec"
+  grep -Fq "packages: [ca-certificates, curl, git, jq, libatomic, nodejs, npm, procps-ng, tar, xz]" "$spec"
   grep -Fq "source: $ROOT_DIR/examples/cli-agents/files/install-cli-agent-runtime.sh" "$spec"
   grep -Fq "target: /usr/local/libexec/confidential-agent/cli-agent/install-cli-agent-runtime.sh" "$spec"
   grep -Fq "target: /root/.codex/config.toml" "$spec"

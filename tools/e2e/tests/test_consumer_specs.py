@@ -31,7 +31,7 @@ class ConsumerSpecTest(unittest.TestCase):
         release = root / 'image-release.json'
         release.write_text(json.dumps({
             'images': [{'region': 'cn-beijing', 'account_id': '1234567890'}],
-            'manifest': {'manifest_digest': 'sha256:' + 'a' * 64}}))
+            'expected': {'manifest_digest': 'sha256:' + 'a' * 64}}))
         digest = 'sha256:' + hashlib.sha256(release.read_bytes()).hexdigest()
         (root / 'image-release.sha256').write_text(digest)
         return {'release': str(release), 'release_digest': digest,

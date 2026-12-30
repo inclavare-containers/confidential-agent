@@ -39,7 +39,16 @@ while read -r name version sha256 url; do
     done
     [[ "$downloaded" == 1 ]] || { echo "Failed to fetch verified $name $version" >&2; exit 1; }
   fi
-  if [[ "$name" == aliyun || "$name" == oras ]]; then
+  if [[ "$name" == attestation-challenge-client ]]; then
+    rpm2cpio "$archive" | cpio -i --quiet --to-stdout "./usr/bin/$name" > "$work/$name"
+    install -m 0755 "$work/$name" "$destination/$name"
+  elif [[ "$name" == tng ]]; then
+    tar -xzf "$archive" -C "$work" usr/bin/tng
+    install -m 0755 "$work/usr/bin/tng" "$destination/tng"
+  elif [[ "$name" == ossutil64 ]]; then
+    unzip -p "$archive" '*/ossutil64' > "$work/ossutil64"
+    install -m 0755 "$work/ossutil64" "$destination/ossutil64"
+  elif [[ "$name" == aliyun || "$name" == oras ]]; then
     tar -xzf "$archive" -C "$work" "$name"
     install -m 0755 "$work/$name" "$destination/$name"
   else

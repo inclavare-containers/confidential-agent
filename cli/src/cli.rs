@@ -159,6 +159,13 @@ pub(crate) const EDITION: &str = "full";
 #[cfg(not(feature = "full"))]
 pub(crate) const EDITION: &str = "deploy-only";
 
+#[cfg(any(feature = "full", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum BuildBackend {
+    Docker,
+    Native,
+}
+
 #[derive(Debug, Parser)]
 #[command(name = "confidential-agent")]
 #[command(about = format!("Confidential Agent host CLI ({EDITION})"))]
@@ -175,6 +182,17 @@ pub(crate) struct Cli {
         hide = true
     )]
     pub(crate) shelter_bin: PathBuf,
+
+    /// Run Shelter builds and disk inspection in Docker or on this host.
+    #[cfg(any(feature = "full", test))]
+    #[arg(
+        long,
+        env = "CA_BUILD_BACKEND",
+        default_value = "docker",
+        value_enum,
+        global = true
+    )]
+    pub(crate) build_backend: BuildBackend,
 
     #[arg(long, default_value_os_t = default_state_dir(), global = true)]
     pub(crate) state_dir: PathBuf,
@@ -294,7 +312,7 @@ pub(crate) struct InitArgs {
     pub(crate) reference_values: Option<InitReferenceValues>,
     #[arg(long)]
     pub(crate) cosign_key: Option<PathBuf>,
-    #[arg(long, default_value = "/usr/libexec/shelter/slsa/slsa-generator")]
+    #[arg(long, default_value = "/usr/libexec/cagent/slsa/slsa-generator")]
     pub(crate) slsa_generator: PathBuf,
     #[arg(long, env = "DASHSCOPE_API_KEY")]
     pub(crate) dashscope_api_key: Option<String>,
@@ -331,7 +349,7 @@ pub(crate) struct InitArgs {
     pub(crate) vllm_served_model_name: String,
     #[arg(long)]
     pub(crate) vllm_port: Option<u16>,
-    #[arg(long, default_value = "0.28.0")]
+    #[arg(long, default_value = "0.36.0")]
     pub(crate) vllm_version: String,
     #[arg(long, default_value = "release")]
     pub(crate) vllm_build_variants: String,
@@ -663,6 +681,10 @@ pub(crate) struct ImageArgs {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ImageCommands {
+    /// Verify a local Shelter artifact, including disk and boot contents (full edition).
+    Verify {
+        manifest: PathBuf,
+    },
     List {
         #[arg(long)]
         json: bool,
@@ -714,7 +736,7 @@ pub(crate) struct ImagePublishArgs {
     pub(crate) image_release: Option<PathBuf>,
     #[arg(long, requires = "artifact")]
     pub(crate) release_digest: Option<String>,
-    /// Also inspect disk structure and boot evidence with Shelter's Linux disk tools.
+    /// Also inspect disk structure and boot evidence (full Linux edition).
     #[arg(long, requires = "artifact")]
     pub(crate) verify_disk: bool,
     /// Write the resulting cloud image information as JSON.

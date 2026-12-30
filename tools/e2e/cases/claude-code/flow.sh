@@ -10,7 +10,7 @@ assert_claude_code_secret_rendering() {
       return 1
     fi
   done
-  grep -Fq "packages: [ca-certificates, curl, git, jq, nodejs, npm, tar, xz]" "$spec"
+  grep -Fq "packages: [ca-certificates, curl, git, jq, libatomic, nodejs, npm, tar, xz]" "$spec"
   grep -Fq "source: $ROOT_DIR/examples/cli-agents/files/install-cli-agent-runtime.sh" "$spec"
   grep -Fq "target: /usr/local/libexec/confidential-agent/cli-agent/install-cli-agent-runtime.sh" "$spec"
   grep -Fq "target: /root/.claude/settings.json" "$spec"

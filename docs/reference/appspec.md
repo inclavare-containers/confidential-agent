@@ -119,7 +119,7 @@ service:
 
 ## 3. `build`：镜像构建
 
-CA 通过 Shelter 调用 mkosi 构建 Guest 根文件系统，生成 UKI 并启用 CryptPilot 全盘加密。构建过程中安装脚本可以访问网络。
+Shelter 构建 Guest 根文件系统并生成 UKI。默认使用只读根文件系统完整性保护和 CryptPilot 加密的可写层。构建过程中安装脚本可以访问网络。
 
 ```yaml
 build:
@@ -132,7 +132,7 @@ build:
     - name: epel
       baseurl: https://mirrors.aliyun.com/epel/8/Everything/$basearch/
       gpgkey: https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-8
-  packages: [ca-certificates, curl, nodejs, npm]
+  packages: [ca-certificates, curl, libatomic, nodejs, npm]
   files:
     - source: ./files/app.conf
       target: /etc/my-agent/app.conf
@@ -149,9 +149,12 @@ build:
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `image_name` | string | — | **必填**（本地构建时）。只允许 `[A-Za-z0-9_-]` |
-| `resize` | string | — | 例如 `30G`，对应 Shelter `output.disk_size` |
+| `resize` | string | — | 例如 `30G`，对应 Shelter `artifact.image.disk_size` |
 | `qcow2_compression` | string | — | 目前只支持 `zlib` |
-| `kernel_cmdline_append` | string | — | 追加到 UKI 内核命令行（对应 `security.disk.cryptpilot.uki_append_cmdline`） |
+| `kernel_cmdline_append` | string | — | 追加到 UKI 内核命令行（对应 `artifact.security.disk.uki_append_cmdline`） |
+| `initrd.modules` | string[] | [] | 取密钥前需要加载的来宾驱动模块，例如 GPU 镜像的 NVIDIA 驱动 |
+| `initrd.prepare` | string[] | [] | 启动证明服务前执行的命令及参数。第一项指定来宾中的可执行文件绝对路径，Shelter 会自动将它装入 initrd |
+| `initrd.binaries` | string[] | [] | 取密钥前需要的额外程序或动态库，使用来宾内绝对路径。Shelter 从安装完成的根文件系统中提取文件及其依赖 |
 | `runtime_contract` | path | — | 镜像运行时契约（`confidential-agent/image-runtime/v1`）：声明协议能力、根文件系统完整性、可写层加密、最小磁盘、`app_services` 等。构建时记录，`image export` 时随发布描述一起认证，部署端部署前由 CA 校验。示例见 [`examples/allinone/runtime-contract.json`](../../examples/allinone/runtime-contract.json) |
 | `repos` | `[object]` | `[]` | 额外 RPM 源。每项含唯一的 `name`、HTTPS `baseurl` 和 HTTPS `gpgkey`，保持签名校验 |
 | `packages` | `[string]` | `[]` | 通过 Shelter 安装的系统包，使用 AliLinux/RHEL 包名，尽量精简 |
@@ -177,7 +180,7 @@ build:
 
 ### 3.2 `container`：OCI 工作负载
 
-`container` 原样渲染为 Shelter 顶层 `container:`。它是镜像中的一个工作负载，不能替代 mkosi 构建的基础系统。
+`build.container` 渲染为 Shelter 的 `artifact.container`，用于 Guest 内的工作负载。宿主机用 `--build-backend` 选择如何执行 Shelter。
 
 ```yaml
 container:
@@ -198,7 +201,7 @@ container:
       read_only: false
 ```
 
-需要把运行时资源挂进容器时，先在顶层 `resources` 中把文件注入到 Guest 路径，再用 `mounts` 把该路径挂载进容器。使用 `container.image` 构建时，部署机需要 Podman 或 Docker。
+需要把运行时资源挂进容器时，先在顶层 `resources` 中把文件注入到 Guest 路径，再用 `mounts` 把该路径挂载进容器。构建镜像内的 Podman 负责拉取 `container.image`，原生构建使用本机 Podman。
 
 ### 3.3 `variants`：release 与 debug
 
@@ -326,7 +329,7 @@ attestation:
     artifact_version: "20260430"
     rekor_url: https://rekor.sigstore.dev
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     rv_name: measurement.uki.SHA-384
     required: true
 ```
@@ -347,7 +350,7 @@ attestation:
 | `artifact_version` | — | 发布方自定义的版本字符串 |
 | `rekor_url` | `https://rekor.sigstore.dev` | 非空 |
 | `cosign_key` | — | 签名私钥。`required: true` 时必填 |
-| `slsa_generator` | `/usr/libexec/shelter/slsa/slsa-generator` | SLSA provenance 生成器 |
+| `slsa_generator` | `/usr/libexec/cagent/slsa/slsa-generator` | SLSA provenance 生成器 |
 | `rv_name` | — | 参考值名称。Trustee 默认策略读取 `measurement.uki.SHA-384` |
 | `required` | `false` | `true` 时签名或上传失败会让整个流程失败（CLI 会有限次重试） |
 
@@ -478,7 +481,7 @@ service:
 build:
   image_name: openclaw-agent
   resize: 30G
-  packages: [ca-certificates, curl, findutils, git, jq, kernel, kmod, nodejs, npm, podman, tar, xz]
+  packages: [ca-certificates, curl, findutils, git, jq, kernel, kmod, libatomic, nodejs, npm, podman, tar, xz]
   files:
     - source: /usr/bin/cai-pep
       target: /usr/local/bin/cai-pep
@@ -505,7 +508,7 @@ attestation:
   reference_values: rekor
   rekor:
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     required: true
 
 resources:

@@ -17,7 +17,7 @@ DISK = 'sha256:' + hashlib.sha256(DATA).hexdigest()
 RELEASE = {'disk_digest': DISK, 'disk_size': len(DATA)}
 REFERENCE = download.SOURCE['oci_repository'] + '@sha256:' + 'a' * 64
 MANIFEST = {
-    'artifactType': 'application/vnd.shelter.artifact.v1',
+    'artifactType': 'application/vnd.shelter.artifact',
     'layers': [{'digest': DISK, 'size': len(DATA)}],
 }
 

@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { functionSource } from "../../../examples/openclaw/files/patch-openclaw-cai-pep.js";
+function functionSource(source, name) {
+  const header = new RegExp(`^([\\t ]*)(?:async )?function ${name}\\(`, "m").exec(source);
+  if (!header) throw new Error(`OpenClaw function ${name} is missing`);
+  const offset = header.index + header[0].length;
+  const end = new RegExp(`^${header[1]}}`, "m").exec(source.slice(offset));
+  if (!end) throw new Error(`OpenClaw function ${name} has no closing boundary`);
+  return { start: header.index, end: offset + end.index + end[0].length,
+    text: source.slice(header.index, offset + end.index + end[0].length) };
+}
 
 // Load the actual probe helpers without starting gateways or allocating sandboxes.
 const source = fs.readFileSync(new URL("../probes/openclaw-pep-probe.mjs", import.meta.url), "utf8");

@@ -90,6 +90,7 @@ impl Fixture {
                 )
                 .unwrap(),
             )
+            .env("CA_BUILD_BACKEND", "native")
             .env("ALICLOUD_ACCESS_KEY", account)
             .env("ALICLOUD_SECRET_KEY", "fixture-secret")
             .env("CA_IMAGE_IMPORT_TIMEOUT_SEC", "5")
@@ -312,14 +313,18 @@ fn portable_artifact_requires_matching_release_manifest_and_disk() {
 fn prebuilt_publish_runs_deep_disk_inspection_only_on_request() {
     let fixture = Fixture::new();
     fixture.publish_image("artifact", ACCOUNT, REGION);
-    assert_success(
-        fixture
-            .publish("artifact", ACCOUNT, REGION)
-            .args(["--release-digest", &fixture.release_digest, "--verify-disk"])
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(fixture.calls("verify"), [MANIFEST, "deep"]);
+    let result = fixture
+        .publish("artifact", ACCOUNT, REGION)
+        .args(["--release-digest", &fixture.release_digest, "--verify-disk"])
+        .output()
+        .unwrap();
+    if cfg!(all(feature = "full", target_os = "linux")) {
+        assert_success(result);
+        assert_eq!(fixture.calls("verify"), ["image-release.json", "deep"]);
+    } else {
+        assert_failure(result, "disk inspection requires the full Linux edition");
+        assert_eq!(fixture.calls("verify"), ["image-release.json"]);
+    }
 }
 
 #[test]
@@ -373,14 +378,14 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 def shel():
-    operation, source = args[1:3]
+    operation, source = args[args.index("image")+1:][:2]
     if operation == "inspect-release":
         data = Path(source).read_bytes()
         if arg("--release-digest") != digest(data):
             sys.exit("release digest mismatch")
         return json.loads(data)
     if operation == "verify":
-        log("verify", arg("--release-manifest") if "--release-manifest" in args else "deep")
+        log("verify", arg("--release") if "--release" in args else "deep")
         path = Path(source)
         manifest = json.loads(path.read_text())
         disk, = manifest["outputs"]

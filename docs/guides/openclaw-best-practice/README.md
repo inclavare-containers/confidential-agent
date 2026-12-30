@@ -131,7 +131,7 @@ sh "$VLLM_SCRIPT" --non-interactive --yes \
 | ModelScope 模型 | `Qwen/Qwen3.6-35B-A3B` | `--vllm-model-id` |
 | 模型目录 | `/opt/models/Qwen3.6-35B-A3B` | `--vllm-model-dir` |
 | 对外模型名 | `Qwen3.6-35B-A3B` | `--vllm-served-model-name` |
-| vLLM 版本 | `0.28.0` | `--vllm-version` |
+| vLLM 版本 | `0.36.0` | `--vllm-version` |
 | vLLM 端口 | `8090` | `--vllm-port` |
 | 镜像变体 | `release` | `--vllm-build-variants debug`（或 `release,debug`）用于排障 |
 

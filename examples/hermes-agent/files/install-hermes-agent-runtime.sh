@@ -88,27 +88,38 @@ git_fetch_with_fallback() {
     git_with_timeout -C "$dir" fetch --no-tags --filter=blob:none "$@" origin "$ref"
 }
 
+is_hermes_release() {
+    [[ "$HERMES_BRANCH" == main && "$HERMES_COMMIT" == "$(ca_software_version hermes)" ]]
+}
+
 clone_hermes_source() {
     local primary="$REPO_URL"
     local fallback
+    local args=(clone --depth 1 --single-branch --no-checkout)
+    if is_hermes_release; then
+        args+=(--branch "$(ca_software_version hermes_release)")
+    else
+        args+=(--no-tags --filter=blob:none --branch "$HERMES_BRANCH")
+    fi
 
     rm -rf "$HERMES_INSTALL_DIR"
     install -d -m 0755 "$(dirname "$HERMES_INSTALL_DIR")"
 
-    # Fetch the tip first, then acquire the pinned ancestry before checkout.
-    # Downloading all historical trees up front makes a fresh install fragile
-    # on slow routes even when the requested source revision is already known.
-    if git_with_timeout clone --no-tags --filter=blob:none --depth 1 --single-branch --no-checkout --branch "$HERMES_BRANCH" "$primary" "$HERMES_INSTALL_DIR"; then
+    if git_with_timeout "${args[@]}" "$primary" "$HERMES_INSTALL_DIR"; then
         return 0
     fi
 
     fallback="$(github_proxy_url "$primary")"
     echo "Direct GitHub clone failed for ${REPO_PATH}; retrying via ${fallback}" >&2
     rm -rf "$HERMES_INSTALL_DIR"
-    git_with_timeout clone --no-tags --filter=blob:none --depth 1 --single-branch --no-checkout --branch "$HERMES_BRANCH" "$fallback" "$HERMES_INSTALL_DIR"
+    git_with_timeout "${args[@]}" "$fallback" "$HERMES_INSTALL_DIR"
 }
 
 pin_hermes_commit() {
+    if is_hermes_release; then
+        git -C "$HERMES_INSTALL_DIR" checkout --detach "$HERMES_COMMIT"
+        return
+    fi
     local checkout=(checkout "$HERMES_BRANCH")
     if [[ -n "$HERMES_COMMIT" ]]; then
         git_fetch_with_fallback "$HERMES_INSTALL_DIR" "$HERMES_COMMIT" --depth 1 || return 1
@@ -304,7 +315,7 @@ assert (parts.scheme == 'https' and parts.hostname and not parts.username
         and not any(c.isspace() or c == '\\' for c in proxy)), 'invalid GitHub proxy prefix'
 filename = repo / 'pm/artifact_mirror.py'
 original = filename.read_text()
-needle = '    return Source(url, dest, sha256, fallbacks=() if url == archive else (archive,))'
+needle = '    mirrored = npm_registry_url(url, os.environ)'
 marker = '    # CA: route pinned GitHub binaries through the configured proxy first.'
 replacement = '\n'.join([
     marker,
@@ -345,13 +356,13 @@ filename = repo / 'pm/lock.json'
 original = filename.read_bytes()
 lock = json.loads(original)
 python = lock['packages']['python']
-assert python['version'] == '3.14.7+20260901', 'refresh the compact Python pin for this Hermes version'
-base = 'https://github.com/astral-sh/python-build-standalone/releases/download/20260901/'
-name = 'cpython-3.14.7+20260901-x86_64-unknown-linux-gnu-install_only'
+assert python['version'] == '3.14.9+20261021', 'refresh the compact Python pin for this Hermes version'
+base = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261021/'
+name = 'cpython-3.14.9+20261021-x86_64-unknown-linux-gnu-install_only'
 source = {'url': base + name + '.tar.gz',
-          'sha256': '0ab3305457051cd3e7c031857e005f1bda17c218a1990567dacaaac6dd1d14f0'}
+          'sha256': 'dfa4c5a40c47f338f41658017be550c72247c391e6bfb1fa4da03ebc8451abdf'}
 replacement = {'url': base + name + '_stripped.tar.gz',
-               'sha256': '3959f92825141e04adf44982d3a83ee57af0877e893b0796e04c1468749d9b04'}
+               'sha256': '561e91c1cadf30e84aec94d1917384ae3267e5f3e6e135e51fd1578bb19f4064'}
 artifact = python['artifacts']['linux-x64']
 assert artifact in (source, replacement), 'unexpected upstream Python artifact; refusing to replace its pin'
 if artifact == source:
@@ -402,10 +413,10 @@ assert names.index("repository") < names.index("python-deps")
 assert all(name.replace("-", "").isalnum() for name in names)
 print("\n".join(names))
 ')"
-    # Use the official stage protocol to select download transport after its
-    # repository checkout, then execute every declared installation stage.
+    # clone_hermes_source and pin_hermes_commit have already checked out
+    # this installer and its tree. The upstream repository stage would fetch
+    # and materialize the moving branch before returning to the same commit.
     while IFS= read -r stage; do
-        run_official_installer_with_github_proxy "$installer" "$@" --stage "$stage"
         if [[ "$stage" == repository ]]; then
             prepare_hermes_locked_downloads
             prepare_hermes_binary_downloads
@@ -413,6 +424,8 @@ print("\n".join(names))
             if [[ "${HERMES_PREBUILT_RELEASE:-0}" == 1 ]]; then
                 prepare_hermes_shared_ffmpeg
             fi
+        else
+            run_official_installer_with_github_proxy "$installer" "$@" --stage "$stage"
         fi
     done <<< "$stages"
 }
@@ -458,19 +471,20 @@ install_hermes() (
     run_hermes_installer_stages "$installer" "${args[@]}"
     seal_hermes_runtime
     if [[ "${HERMES_PREBUILT_RELEASE:-0}" == 1 ]]; then
-        package_hermes_release
+        package_hermes_release "$bootstrap"
     fi
 )
 
 package_hermes_release() {
-    # Keep the compiled frontends and TypeScript for runtime linting,
-    # following upstream's Docker runtime layout.
-    find "$HERMES_INSTALL_DIR/node_modules" -mindepth 1 -maxdepth 1 \
-        ! -name typescript -exec rm -rf -- {} +
-    install -d "$HERMES_INSTALL_DIR/node_modules/.bin"
-    ln -s ../typescript/bin/tsc "$HERMES_INSTALL_DIR/node_modules/.bin/tsc"
-    rm -rf "$HERMES_INSTALL_DIR"/{web,ui-tui,ui-tui/packages/hermes-ink}/node_modules \
-        "$HERMES_INSTALL_DIR"/{tests,website,apps/desktop,.git}
+    local staging="$1" modules="$HERMES_INSTALL_DIR/node_modules"
+    # TypeScript is a link into .pnpm. Keep the compiler for runtime linting.
+    cp -aL "$modules/typescript" "$staging/typescript"
+    rm -rf "$modules" "$HERMES_INSTALL_HOME/cache/pnpm" \
+        "$HERMES_INSTALL_DIR"/{web,ui-tui,ui-tui/packages/hermes-ink,apps/shared}/node_modules \
+        "$HERMES_INSTALL_DIR"/{tests,apps/docs,apps/desktop,.git}
+    install -d "$modules/.bin"
+    mv "$staging/typescript" "$modules/"
+    ln -s ../typescript/bin/tsc "$modules/.bin/tsc"
 }
 
 seal_hermes_runtime() {
@@ -482,8 +496,8 @@ seal_hermes_runtime() {
     hermes_bin="$(hermes_entrypoint)"
     runtime_python="$("$hermes_bin" --print-runtime-command | python3.11 -c 'import json,sys; print(json.load(sys.stdin)[0])')"
     "$runtime_python" - "$HERMES_INSTALL_DIR" "$HERMES_PAYLOAD_DIR" "$HERMES_INSTALL_HOME" \
-        "${HERMES_PREBUILT_RELEASE:-0}" <<'PY'
-import json,sys
+        "${HERMES_PREBUILT_RELEASE:-0}" "$(ca_software_version hermes)" "$(ca_software_version hermes_release)" <<'PY'
+import json,os,subprocess,sys
 from pathlib import Path
 repo,payload,home = (Path(value).resolve() for value in sys.argv[1:4])
 prebuilt = sys.argv[4] == '1'
@@ -492,17 +506,23 @@ from pm.environments import committed_venv, store_root
 venv = committed_venv(repo)
 assert venv is not None and (venv / 'pyvenv.cfg').is_file(), 'Hermes dependencies are not committed'
 store = store_root(repo)
-stamp = repo / 'install-stamp.json'
-metadata = json.loads(stamp.read_text())
-metadata.update(updateMechanism='external', runtimeDir=str(store))
+# Package from the actual checkout. Hermes' interactive source stamp can
+# be absent after an incomplete history fetch or a timed-out Git probe.
+from scripts.write_install_stamp import write_stamp
+commit, timestamp = subprocess.check_output(
+    ['git', '-C', str(repo), 'log', '-1', '--format=%H %ct', 'HEAD'], text=True
+).split()
+release = sys.argv[6].removeprefix('v') if commit == sys.argv[5] else None
+write_stamp(repo / 'install-stamp.json', source='git', commit=commit,
+            commit_date=int(timestamp), base_version=release,
+            distance=0 if release else None, update_mechanism='external',
+            distribution='confidential-agent', runtime_dir=os.path.relpath(store, repo))
 if prebuilt:
     from pm import installed_package
     from scripts.bundles.native import stage_pm_runtime
 
     python = installed_package('python').binary.resolve()
     stage_pm_runtime(payload, python, repo, offline=True, cache=home / 'cache/uv')
-    metadata['distribution'] = 'confidential-agent'
-stamp.write_text(json.dumps(metadata, indent=2) + '\n')
 manifest = {'repo': str(repo.relative_to(payload)), 'venv': str(venv.relative_to(payload)),
             'store': str(store.relative_to(payload)),
             'runtime': {'commands': {'hermes': str((repo / '.hermes/bin/hermes').relative_to(payload))}}}

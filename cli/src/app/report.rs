@@ -442,11 +442,15 @@ fn fetch_ear_token(
         .context("failed to create evidence file in attestation workdir")?;
     let aa_url = format!("http://{}:{}", host, TRUSTIFLUX_PORT);
 
-    fetch_evidence_with_proxy_fallback(verifier, &aa_url, evidence.path())
+    // Bind the TDX quote and any attached GPU evidence to this report request.
+    let mut nonce = [0u8; 32];
+    OsRng.fill_bytes(&mut nonce);
+    let challenge = hex_encode(&nonce);
+    fetch_evidence_with_proxy_fallback(verifier, &aa_url, evidence.path(), &challenge)
         .with_context(|| format!("failed to fetch attestation evidence from {aa_url}"))?;
 
     let output = verifier.run_client(
-        verify_tool_args(evidence.path(), tee),
+        verify_tool_args(evidence.path(), tee, &challenge),
         Vec::new(),
         "verify",
         ATTESTATION_COMMAND_TIMEOUT,
@@ -526,23 +530,27 @@ impl AttestationVerifier {
     }
 }
 
-fn get_evidence_tool_args(aa_url: &str, output: &Path) -> Vec<OsString> {
+fn get_evidence_tool_args(aa_url: &str, output: &Path, challenge: &str) -> Vec<OsString> {
     vec![
         OsString::from("get-evidence"),
         OsString::from("--aa-url"),
         OsString::from(aa_url),
+        OsString::from("--runtime-data"),
+        OsString::from(challenge),
         OsString::from("--output"),
         output.as_os_str().to_os_string(),
     ]
 }
 
-fn verify_tool_args(evidence: &Path, tee: &str) -> Vec<OsString> {
+fn verify_tool_args(evidence: &Path, tee: &str, challenge: &str) -> Vec<OsString> {
     vec![
         OsString::from("verify"),
         OsString::from("--evidence"),
         evidence.as_os_str().to_os_string(),
         OsString::from("--tee"),
         OsString::from(tee.to_ascii_lowercase()),
+        OsString::from("--runtime-raw"),
+        OsString::from(challenge),
         OsString::from("--policy"),
         OsString::from("default"),
     ]
@@ -552,6 +560,7 @@ fn fetch_evidence_with_proxy_fallback(
     verifier: &AttestationVerifier,
     aa_url: &str,
     output: &Path,
+    challenge: &str,
 ) -> Result<()> {
     let proxy_configured = outbound_proxy_configured();
     // The container starts with a clean environment, so the first attempt is
@@ -563,7 +572,7 @@ fn fetch_evidence_with_proxy_fallback(
         ATTESTATION_COMMAND_TIMEOUT
     };
     let direct_result = verifier.run_client(
-        get_evidence_tool_args(aa_url, output),
+        get_evidence_tool_args(aa_url, output, challenge),
         Vec::new(),
         "get-evidence",
         direct_timeout,
@@ -577,7 +586,7 @@ fn fetch_evidence_with_proxy_fallback(
 
     verifier
         .run_client(
-            get_evidence_tool_args(aa_url, output),
+            get_evidence_tool_args(aa_url, output, challenge),
             inherited_proxy_envs(None),
             "get-evidence through proxy",
             ATTESTATION_COMMAND_TIMEOUT,
@@ -781,6 +790,12 @@ fn rekor_artifact_roots(paths: &ContextPaths, state: &LocalServiceState) -> Vec<
         roots.push(parent.to_path_buf());
     }
     roots.push(paths.artifacts_dir.join(&state.build.build_id));
+    roots.push(
+        paths
+            .shelter_work_dir
+            .join("publications")
+            .join(&state.build.build_id),
+    );
     roots.push(
         paths
             .shelter_work_dir
@@ -1290,7 +1305,7 @@ mod tests {
 
     #[test]
     fn verify_tool_args_lowercase_tee_and_default_policy() {
-        let args = verify_tool_args(Path::new("/work/evidence.json"), "TDX");
+        let args = verify_tool_args(Path::new("/work/evidence.json"), "TDX", "nonce");
         let strs: Vec<String> = args
             .iter()
             .map(|a| a.to_string_lossy().to_string())
@@ -1303,6 +1318,8 @@ mod tests {
                 "/work/evidence.json",
                 "--tee",
                 "tdx",
+                "--runtime-raw",
+                "nonce",
                 "--policy",
                 "default"
             ]
@@ -1311,7 +1328,8 @@ mod tests {
 
     #[test]
     fn get_evidence_tool_args_target_aa_url_and_output() {
-        let args = get_evidence_tool_args("http://10.0.0.1:8006", Path::new("/work/e.json"));
+        let args =
+            get_evidence_tool_args("http://10.0.0.1:8006", Path::new("/work/e.json"), "nonce");
         let strs: Vec<String> = args
             .iter()
             .map(|a| a.to_string_lossy().to_string())
@@ -1322,6 +1340,8 @@ mod tests {
                 "get-evidence",
                 "--aa-url",
                 "http://10.0.0.1:8006",
+                "--runtime-data",
+                "nonce",
                 "--output",
                 "/work/e.json"
             ]

@@ -60,7 +60,7 @@ pub(super) fn import(cli: &Cli, spec: &AgentSpec) -> Result<BuildManifest> {
     source.release = release;
     let mut command = shelter_command(cli, &[])?;
     command
-        .args(["image", "inspect-release"])
+        .args(["cloud", "image", "inspect-release"])
         .arg(&source.release)
         .arg("--region")
         .arg(&spec.deploy.region);
@@ -232,8 +232,8 @@ pub(super) fn export(
     let runtime_metadata = paths.artifacts_dir.join("image-runtime.json");
     let mut contract = export_runtime_contract(&manifest, &built, variant)?;
     if result.rekor_value.is_some() {
-        let root = result
-            .image_path
+        let root = built
+            .build_result
             .parent()
             .context("artifact image has no parent directory")?;
         let uuids = report::local_rekor_entry_uuids(&[root.to_path_buf()]);
@@ -247,15 +247,26 @@ pub(super) fn export(
     let mut args: Vec<OsString> = vec![
         "--work-dir".into(),
         manifest.shelter_work_dir.into_os_string(),
+        "cloud".into(),
         "image".into(),
         "release".into(),
         built.shelter_build_id.into(),
-        "--portable".into(),
+        "--manifest-sha256".into(),
+        result
+            .artifact
+            .context("expected a local build receipt")?
+            .manifest_sha256
+            .into(),
         "--output".into(),
         output.into(),
         "--runtime-metadata".into(),
         runtime_metadata.into_os_string(),
     ];
+    if let Some(value) = result.rekor_value {
+        let meta = paths.artifacts_dir.join("rekor-metadata.json");
+        write_json_atomic(&meta, &value)?;
+        args.extend(["--rekor".into(), meta.into_os_string()]);
+    }
     if let Some(id) = image_id {
         write_json_atomic(
             &mapping,
@@ -331,7 +342,7 @@ mod tests {
         fs::write(
             &shelter,
             format!(
-                "#!/bin/sh\nset -eu\n[ \"$1 $2\" = 'image inspect-release' ]\ncat '{}'\n",
+                "#!/bin/sh\nset -eu\n[ \"$1 $2 $3\" = 'cloud image inspect-release' ]\ncat '{}'\n",
                 inspected.display()
             ),
         )
@@ -588,7 +599,7 @@ mod tests {
                 serde_yaml::from_slice(&fs::read(&paths.rendered_config).unwrap()).unwrap();
             let target = &runtime["targets"]["deploy"];
             assert_eq!(target["attestation"], "disabled");
-            assert_eq!(target["provider_options"]["cc_mode"], "tdx");
+            assert_eq!(target["tee"], "tdx");
             assert!(target["provider_options"]["image"].get("source").is_none());
             let prepared = prepare(
                 &paths,
@@ -608,9 +619,10 @@ mod tests {
                 "192.0.2.10/32"
             );
             let args = commands::deploy_shelter_args(&prepared);
-            assert_eq!(args[2], "run");
+            assert_eq!(args[2], "cloud");
+            assert_eq!(args[3], "run");
             assert!(args.iter().any(|arg| arg == "--release"));
-            assert!(args.iter().any(|arg| arg == "-d"));
+            assert!(!args.iter().any(|arg| arg == "-d"));
             assert!(args.iter().any(|arg| arg == "-c"));
             assert!(!args.iter().any(|arg| arg == "build" || arg == "--config"));
             let state = build_service_state(

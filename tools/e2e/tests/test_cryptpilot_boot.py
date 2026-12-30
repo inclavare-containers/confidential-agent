@@ -67,7 +67,7 @@ class CryptpilotBootTest(unittest.TestCase):
     def test_real_guest_digest_and_exact_first_version_line_are_required(self):
         with tempfile.TemporaryDirectory() as directory:
             for digest, version in [(REUSE.CRYPTPILOT_GUEST_SHA256, 'cryptpilot-fde 0.9.2\n'),
-                                    ('0' * 64, 'cryptpilot-fde 0.9.3\n')]:
+                                    ('0' * 64, 'cryptpilot-fde 0.10.0\n')]:
                 def ssh(label, *_):
                     value = digest + '  /usr/bin/cryptpilot-fde\n' if label.endswith('sha256') else version
                     return SimpleNamespace(stdout=value.encode())

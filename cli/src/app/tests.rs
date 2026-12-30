@@ -24,6 +24,7 @@ fn test_cli() -> Cli {
             json: false,
             live: false,
         }),
+        build_backend: crate::cli::BuildBackend::Native,
         shelter_bin: PathBuf::from("shelter"),
         state_dir: PathBuf::from("/work/.confidential-agent"),
         tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),
@@ -285,6 +286,7 @@ fn deploy_start_only_accepts_built_or_deleted_current_builds() {
     assert!(validate_deploy_start(None).is_err());
 }
 
+#[cfg(feature = "full")]
 #[test]
 fn failed_deploy_records_attempt_before_apply_and_destroy_uses_it() {
     let _guard = ENV_LOCK.lock().unwrap();
@@ -339,7 +341,7 @@ fn failed_deploy_records_attempt_before_apply_and_destroy_uses_it() {
         assert_eq!(pending.phase, "deploying");
         assert_eq!(pending.deploy.terraform_dir, None);
         let deploy_args = fs::read_to_string(&argv).unwrap();
-        assert!(deploy_args.contains("-d\n"));
+        assert!(deploy_args.contains("cloud\nrun\n"));
         assert!(!deploy_args.contains("--no-build\n"));
         let rendered: serde_yaml::Value = serde_yaml::from_str(
             &fs::read_to_string(shelter_runtime_config_path(&paths.rendered_config)).unwrap(),
@@ -360,8 +362,8 @@ fn failed_deploy_records_attempt_before_apply_and_destroy_uses_it() {
         )
         .unwrap();
         let destroy_args = fs::read_to_string(argv).unwrap();
-        assert!(destroy_args.contains("rm\n-f\n"));
-        assert!(destroy_args.contains(&format!("rm\n-f\n{}\n", pending.deploy.resource_name)));
+        assert!(destroy_args.contains("cloud\nrm\n"));
+        assert!(destroy_args.contains(&format!("rm\n{}\n", pending.deploy.resource_name)));
         assert!(!destroy_args.contains("--terraform-dir\n"));
         assert!(!destroy_args.contains("--config\n"));
         assert_eq!(
@@ -483,6 +485,7 @@ fn image_list_marks_current_build_and_local_image_presence() {
     fs::create_dir_all(state.build.image_path.parent().unwrap()).unwrap();
     fs::write(&state.build.image_path, "image").unwrap();
     let result_path = shelter_build_result_path(&paths.shelter_work_dir, &state.build.build_id);
+    fs::create_dir_all(result_path.parent().unwrap()).unwrap();
     fs::write(
         result_path,
         serde_json::to_string_pretty(&serde_json::json!({
@@ -495,9 +498,24 @@ fn image_list_marks_current_build_and_local_image_presence() {
     )
     .unwrap();
 
+    let debug = shelter_build_result_path(&paths.shelter_work_dir, "debug-previous");
+    fs::create_dir_all(debug.parent().unwrap()).unwrap();
+    let disk = paths
+        .shelter_work_dir
+        .join("images/debug-previous/disk.qcow2");
+    fs::create_dir_all(disk.parent().unwrap()).unwrap();
+    fs::write(&disk, "debug").unwrap();
+    write_json_atomic(
+        &debug,
+        &serde_json::json!({"tag":"debug-previous","image_path":disk}),
+    )
+    .unwrap();
+
     let entries = collect_image_entries(temp.path()).unwrap();
 
-    assert_eq!(entries.len(), 1);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].image_path, disk);
+    assert!(!entries[1].current);
     assert_eq!(entries[0].service_id, "openclaw");
     assert_eq!(entries[0].phase.as_deref(), Some("built"));
     assert!(entries[0].current);
@@ -530,6 +548,7 @@ fn image_list_includes_published_image_status() {
     );
     write_state(temp.path(), &state);
     let result_path = shelter_build_result_path(&paths.shelter_work_dir, &state.build.build_id);
+    fs::create_dir_all(result_path.parent().unwrap()).unwrap();
     write_build_result(&result_path, &state.build.build_id, &state.build.image_path);
 
     let entries = collect_image_entries(temp.path()).unwrap();
@@ -774,7 +793,7 @@ fn write_manifest(state_dir: &Path, service_id: &str, build_id: &str) {
 fn test_published_image(build_id: &str, source_sha256: &str) -> PublishedImage {
     PublishedImage {
         account_id: "123456".into(),
-        manifest_digest: String::new(),
+        manifest_digest: format!("sha256:{}", "a".repeat(64)),
         provider: "aliyun".to_string(),
         region: "cn-beijing".to_string(),
         variant: "release".to_string(),
@@ -805,6 +824,10 @@ fn write_build_result(build_result: &Path, build_id: &str, image_path: &Path) {
         build_result,
         serde_json::to_string_pretty(&serde_json::json!({
             "id": build_id,
+            "artifact": {
+                "manifest_sha256":"sha256:test", "manifest_digest":format!("sha256:{}", "a".repeat(64)),
+                "source_sha256": hex_encode(&Sha256::digest(b"image")), "source_size":5,
+            },
             "image_path": image_path,
             "reference_value": null,
             "rekor_value": null
@@ -1054,9 +1077,6 @@ import re
 import sys
 
 args = sys.argv[1:]
-if "plan" in args:
-    print(json.dumps({{"plan": {{"early_boot": {{"binaries": ["/usr/local/bin/confidential-agentd", "/usr/bin/confidential-data-hub"]}}}}}}))
-    sys.exit(0)
 with open("{log}", "a", encoding="utf-8") as fh:
     fh.write(json.dumps(args) + "\n")
 
@@ -1079,13 +1099,12 @@ if "build" in args:
     image_path = os.path.join(image_dir, f"image-{{image_id}}.qcow2")
     with open(image_path, "w", encoding="utf-8") as fh:
         fh.write("image")
-    with open(os.path.join(image_dir, "build-result.json"), "w", encoding="utf-8") as fh:
-        json.dump({{
-            "tag": image_id,
-            "image_path": image_path,
-            "reference_value": {{"measurement.uki.SHA-384": ["a" * 96]}},
-            "rekor_value": None,
-        }}, fh)
+    reference = os.path.join(image_dir, "reference-values.json")
+    with open(reference, "w", encoding="utf-8") as fh:
+        json.dump({{"measurement.uki.SHA-384": ["a" * 96]}}, fh)
+    with open(os.path.join(image_dir, "artifact-manifest.json"), "w") as fh:
+        json.dump({{"manifest_digest": "sha256:" + "a"*64, "outputs":[{{"role":"disk","path":os.path.basename(image_path),"digest":"sha256:"+"b"*64,"size":5}}]}}, fh)
+    print(json.dumps({{"tag": image_id, "image_path": image_path, "reference_value_file": reference}}))
     sys.exit(0)
 
 if "inspect" in args:
@@ -1097,7 +1116,7 @@ if "run" in args:
     name = arg_after("--name")
     terraform_dir = os.path.join(work_dir, "deploy", "a" * 64)
     with open(os.path.join(work_dir, "test-instance-status.json"), "w", encoding="utf-8") as fh:
-        json.dump({{"schema_version": "io.shelter.instance-status/v1", "id": "a" * 64,
+        json.dump({{"schema": "io.shelter.instance-status", "id": "a" * 64,
                    "name": name, "location": "remote"}}, fh)
     os.makedirs(terraform_dir, exist_ok=True)
     with open(os.path.join(terraform_dir, "deploy-result.json"), "w", encoding="utf-8") as fh:
@@ -1160,7 +1179,7 @@ fn write_fake_prepare_tools(temp: &Path) -> PathBuf {
     set_mode(&agentd, 0o755).unwrap();
     let bin_dir = temp.join("bin");
     fs::create_dir_all(&bin_dir).unwrap();
-    for tool in ["attestation-challenge-client", "cosign"] {
+    for tool in ["attestation-challenge-client", "cosign", "tng"] {
         write_script(&bin_dir.join(tool), "#!/bin/sh\nexit 0\n");
     }
     bin_dir
@@ -1228,11 +1247,12 @@ fn deploy_args_use_positional_build_id_without_cloud_image_override() {
 
     assert_eq!(args[0], OsStr::new("--work-dir"));
     assert_eq!(args[1], OsStr::new("/state/shelter-work"));
-    assert_eq!(args[2], OsStr::new("run"));
-    assert_eq!(args[3], OsStr::new("cai-e2e-agent-release"));
+    assert_eq!(args[2], "cloud");
+    assert_eq!(args[3], "run");
+    assert_eq!(args[4], OsStr::new("cai-e2e-agent-release"));
     assert!(!args.iter().any(|arg| arg == OsStr::new("--image-id")));
     assert!(!args.iter().any(|arg| arg == OsStr::new("--cloud-image-id")));
-    assert!(args.iter().any(|arg| arg == OsStr::new("-d")));
+    assert!(!args.iter().any(|arg| arg == OsStr::new("-d")));
     assert!(!args.iter().any(|arg| arg == OsStr::new("--no-build")));
     assert!(args.windows(2).any(|pair| pair == ["--target", "deploy"]));
     assert!(args
@@ -1285,10 +1305,10 @@ fn managed_shelter_commands_share_cloud_credentials_and_native_tool_path() {
         std::env::set_var(name, value);
     }
     let cli = test_cli();
-    let results: Vec<_> = ["run", "rm", "network", "inspect", "ps"]
+    let results: Vec<_> = ["run", "rm", "network", "start", "stop"]
         .into_iter()
         .map(|subcommand| {
-            let command = shelter_command(&cli, &[subcommand.into()]).unwrap();
+            let command = shelter_command(&cli, &["cloud".into(), subcommand.into()]).unwrap();
             let envs: BTreeMap<_, _> = command
                 .get_envs()
                 .map(|(key, value)| (key.to_os_string(), value.map(OsStr::to_os_string)))
@@ -1308,7 +1328,7 @@ fn managed_shelter_commands_share_cloud_credentials_and_native_tool_path() {
     let local = shelter_command(&cli, &["build".into(), "--tag".into(), "inspect".into()]).unwrap();
     let local_injects_credentials = local
         .get_envs()
-        .any(|(key, _)| key == "ALICLOUD_ACCESS_KEY");
+        .any(|(key, value)| key == "ALICLOUD_ACCESS_KEY" && value.is_some());
     for (name, value) in names.iter().zip(previous) {
         match value {
             Some(value) => std::env::set_var(name, value),
@@ -1500,7 +1520,7 @@ resources: {}
     assert_eq!(fs::read(&prepared.rendered_config).unwrap(), contents[2]);
     let runtime: serde_yaml::Value =
         serde_yaml::from_slice(&fs::read(prepared.runtime_config()).unwrap()).unwrap();
-    assert_eq!(runtime["version"].as_u64(), Some(2));
+    assert_eq!(runtime["default_target"], "deploy");
     assert!(runtime.get("artifact").is_none());
     let deployed = read_build_manifest(&paths.manifest).unwrap();
     let pinned = deployed.ssh.unwrap().command("192.0.2.1", &[]);
@@ -1596,6 +1616,7 @@ resources: {}
     assert!(!rendered.contains("name: debug"));
 }
 
+#[cfg(feature = "full")]
 #[test]
 fn deploy_render_only_includes_operator_peering_security_group_rules() {
     let _guard = ENV_LOCK.lock().unwrap();
@@ -1695,14 +1716,14 @@ resources: {}
     let rendered =
         fs::read_to_string(cli.state_dir.join("services/openclaw/shelter-runtime.yaml")).unwrap();
     let runtime: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
-    assert_eq!(runtime["version"].as_u64(), Some(2));
+    assert_eq!(runtime["default_target"], "deploy");
     assert!(runtime.get("artifact").is_none());
     let build = fs::read_to_string(cli.state_dir.join("services/openclaw/shelter.yaml")).unwrap();
     assert!(!build.contains("user_data:"));
     assert!(!build.contains("targets:"));
     assert!(rendered.contains("deploy:"));
-    assert!(rendered.contains("backend: terraform"));
-    assert!(rendered.contains("cc_mode: tdx"));
+    assert!(rendered.contains("provider: terraform-alicloud"));
+    assert!(rendered.contains("tee: tdx"));
     assert!(!rendered.contains("security_group_ports:"));
     assert!(!rendered.contains("security_group_allowed_cidr:"));
     assert!(!rendered.contains("tdx: true"));
@@ -1813,6 +1834,7 @@ fn guest_setup_installs_staged_attestation_challenge_client() {
     assert!(script.contains("/usr/bin/attestation-challenge-client"));
 }
 
+#[cfg(feature = "full")]
 #[test]
 fn deploy_uses_requested_variant_from_multi_variant_manifest() {
     let _guard = ENV_LOCK.lock().unwrap();
@@ -1877,6 +1899,10 @@ resources: {}
             serde_json::to_string_pretty(&serde_json::json!({
                 "id": id,
                 "image_path": image,
+                "artifact": {
+                    "manifest_sha256":format!("sha256:{id}"), "manifest_digest":format!("sha256:{}", "a".repeat(64)),
+                    "source_sha256":sha256_file(image).unwrap(), "source_size":image.metadata().unwrap().len(),
+                },
                 "reference_value": {"measurement.uki.SHA-384": ["a".repeat(96)]},
                 "rekor_value": null
             }))
@@ -1957,6 +1983,7 @@ resources: {}
     let deployed = read_service_state_file(&service_dir.join("state.json"))
         .unwrap()
         .unwrap();
+    assert!(invocations.contains(&format!(r#""--manifest-sha256", "sha256:{debug_id}""#)));
     assert_eq!(deployed.build.build_id, debug_id);
     assert_eq!(deployed.build.variant, "debug");
     assert_eq!(deployed.build.image_path, debug_image);
@@ -2354,7 +2381,7 @@ fn bind_shelter_deployment_rejects_mismatched_or_unsafe_status() {
     fs::create_dir_all(&terraform_dir).unwrap();
     let result_path = shelter_deploy_result_path(&terraform_dir);
     let valid_status = serde_json::json!({
-        "schema_version": "io.shelter.instance-status/v1",
+        "schema": "io.shelter.instance-status",
         "id": id,
         "name": "openclaw",
         "location": "remote"
@@ -2977,7 +3004,7 @@ resources: {}
 }
 
 #[test]
-fn mkosi_debug_deploy_stages_authorized_keys() {
+fn debug_deploy_stages_authorized_keys() {
     let temp = tempfile::tempdir().unwrap();
     let paths = context_paths(temp.path(), "openclaw");
     fs::create_dir_all(&paths.secrets_dir).unwrap();
@@ -3003,8 +3030,7 @@ fn mkosi_debug_deploy_stages_authorized_keys() {
         extra_files: Vec::new(),
     };
 
-    stage_mkosi_debug_ssh_authorized_keys(&mut assets, &paths, Some(&debug_ssh.public_key))
-        .unwrap();
+    stage_debug_ssh_authorized_keys(&mut assets, &paths, Some(&debug_ssh.public_key)).unwrap();
 
     assert_eq!(assets.extra_files.len(), 2);
     assert_eq!(
@@ -3026,7 +3052,7 @@ fn mkosi_debug_deploy_stages_authorized_keys() {
 }
 
 #[test]
-fn mkosi_debug_deploy_stages_configured_authorized_keys() {
+fn debug_deploy_stages_configured_authorized_keys() {
     let temp = tempfile::tempdir().unwrap();
     let paths = context_paths(temp.path(), "openclaw");
     fs::create_dir_all(&paths.guest_staging_dir).unwrap();
@@ -3047,7 +3073,7 @@ fn mkosi_debug_deploy_stages_configured_authorized_keys() {
         extra_files: Vec::new(),
     };
 
-    stage_mkosi_debug_ssh_authorized_keys(&mut assets, &paths, Some(&public_key)).unwrap();
+    stage_debug_ssh_authorized_keys(&mut assets, &paths, Some(&public_key)).unwrap();
 
     assert_eq!(assets.extra_files.len(), 2);
     assert_eq!(
@@ -3437,7 +3463,7 @@ fn destroy_only_recovers_unobserved_attempts_with_a_confirmed_empty_inventory() 
         write_script(
             &cli.shelter_bin,
             &format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$3\" >> '{}'\ncase \"$3\" in\nrm) exit 42;;\nps) printf '%s\\n' '{}'; exit {};;\n*) exit 99;;\nesac\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$4\" >> '{}'\ncase \"$4\" in\nrm) exit 42;;\nps) printf '%s\\n' '{}'; exit {};;\n*) exit 99;;\nesac\n",
                 calls.display(), inventory, inspection_exit
             ),
         );
@@ -3511,7 +3537,7 @@ fn destroy_records_pending_cleanup_when_shelter_destroy_fails() {
     assert!(err.to_string().contains("shelter exited with status"));
     let recorded = fs::read_to_string(argv).unwrap();
     assert!(recorded.contains("--work-dir\n"));
-    assert!(recorded.contains(&format!("rm\n-f\n{}\n", service.deploy.resource_name)));
+    assert!(recorded.contains(&format!("rm\n{}\n", service.deploy.resource_name)));
     assert!(!recorded.contains("--terraform-dir\n"));
     assert!(!recorded.contains("services/openclaw/terraform/active\n"));
     let state = read_service_state_file(&service_dir.join("state.json"))
@@ -3837,6 +3863,7 @@ resources: {}
     assert!(err.to_string().contains("run deploy first"));
 }
 
+#[cfg(feature = "full")]
 #[test]
 fn deploy_requires_existing_local_build_before_prepare() {
     let temp = tempfile::tempdir().unwrap();
@@ -3884,6 +3911,7 @@ resources: {}
     assert!(err.to_string().contains("run build first"));
 }
 
+#[cfg(feature = "full")]
 #[test]
 fn deploy_rejects_missing_current_local_image_before_shelter() {
     let temp = tempfile::tempdir().unwrap();
@@ -3957,6 +3985,7 @@ resources: {}
     assert!(err.to_string().contains("run build first"));
 }
 
+#[cfg(feature = "full")]
 #[test]
 fn deploy_render_only_uses_published_image_without_local_qcow2() {
     let _guard = ENV_LOCK.lock().unwrap();
@@ -4000,7 +4029,7 @@ resources: {}
     state.phase = "built".to_string();
     state.spec.path = spec.clone();
     state.build.image_path = temp.path().join("missing.qcow2");
-    let source_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let source_sha256 = &hex_encode(&Sha256::digest(b"image"));
     state.build.published.insert(
         "aliyun/cn-beijing/release/build/sha".to_string(),
         test_published_image(&state.build.build_id, source_sha256),
@@ -4986,19 +5015,6 @@ fn no_proxy_with_target_trims_whitespace_in_existing_entries() {
 }
 
 #[test]
-fn build_preflight_rejects_silently_ignored_initrd_binaries() {
-    let config = serde_yaml::from_str("initrd:\n  binaries: [/usr/local/bin/confidential-agentd, /usr/bin/confidential-data-hub]\n").unwrap();
-    for plan in [
-        serde_json::json!({"plan": {"early_boot": {}}}),
-        serde_json::json!({"plan": {"early_boot": {"binaries": ["/usr/local/bin/confidential-agentd"]}}}),
-    ] {
-        assert!(verify_initrd_binaries_in_plan(&config, &plan).is_err());
-    }
-    let plan = serde_json::json!({"plan": {"early_boot": {"binaries": ["/usr/local/bin/confidential-agentd", "/usr/bin/confidential-data-hub"]}}});
-    verify_initrd_binaries_in_plan(&config, &plan).unwrap();
-}
-
-#[test]
 fn replica_status_checks_every_node_and_reports_partial_failure() {
     let mut state = local_state("openclaw", vec![], vec![]);
     state.deploy.instance_ids = vec!["i-a".into(), "i-b".into()];
@@ -5122,6 +5138,26 @@ fn lifecycle_pending_deploy_preserves_cloud_binding_as_unknown() {
 }
 
 #[test]
+fn destroy_before_trustee_deploy_does_not_require_membership() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut cli = test_cli();
+    cli.state_dir = temp.path().into();
+    let mut state = local_state("codex", vec![], vec![]);
+    state.phase = "built".into();
+    state.attestation_mode = "trustee".into();
+    state.deploy.public_ip = None;
+    state.deploy.private_ip = None;
+    write_state(temp.path(), &state);
+    cmd_destroy(
+        &cli,
+        &DestroyArgs {
+            service: "codex".into(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
 fn lifecycle_destroy_published_builder_is_noop() {
     let temp = tempfile::tempdir().unwrap();
     let mut cli = test_cli();
@@ -5192,14 +5228,14 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
     let base_spec = "schema: confidential-agent/v1\nservice:\n  id: candidate\n  ports: [18789]\n  connect: [18789]\nbuild:\n  image_name: candidate\ndeploy:\n  provider: aliyun\n  image_variant: release\n  instance_type: ecs.g8i.xlarge\n  region: cn-beijing\n  zone_id: cn-beijing-l\nattestation:\n  tee: tdx\n  mode: challenge\n  reference_values: sample\nresources: {}\n";
     let spec = AgentSpec::from_yaml(base_spec, root.path()).unwrap();
     let build = root.path().join("shelter.yaml");
-    fs::write(
-        &build,
-        render_build_config(&spec, &assets, &ShelterRenderOptions::default()).unwrap(),
-    )
-    .unwrap();
-    let mut cli = test_cli();
-    cli.shelter_bin = candidate.clone();
-    verify_shelter_initrd_support(&cli, &build).unwrap();
+    fs::write(&build, render_build_config(&spec, &assets).unwrap()).unwrap();
+    assert!(Command::new(&candidate)
+        .args(["builder", "plan", "-f"])
+        .arg(&build)
+        .output()
+        .unwrap()
+        .status
+        .success());
     let build_before = fs::read(&build).unwrap();
     let work = root.path().join("work");
     let invoke = |args: Vec<OsString>| {
@@ -5248,7 +5284,7 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
         )
         .unwrap();
         let release_validation = invoke(vec![
-            "config".into(),
+            "cloud".into(),
             "validate".into(),
             "-c".into(),
             release_runtime.clone().into_os_string(),
@@ -5259,7 +5295,7 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
             String::from_utf8_lossy(&release_validation.stderr)
         );
         let output = invoke(vec![
-            "config".into(),
+            "cloud".into(),
             "validate".into(),
             "-c".into(),
             runtime.clone().into_os_string(),
@@ -5272,15 +5308,12 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
         let invalid_runtime = root.path().join("invalid-runtime.yaml");
         let source = fs::read_to_string(&runtime).unwrap();
         for invalid in [
-            source.replace(
-                "attestation_authority: external",
-                "attestation_authority: shelter",
-            ),
-            source.replace("trust: verified", "trust: development"),
+            source.replace("attestation: disabled", "attestation: verified"),
+            source.replace("tee: tdx", "tee: unknown"),
         ] {
             fs::write(&invalid_runtime, invalid).unwrap();
             let rejected = invoke(vec![
-                "config".into(),
+                "cloud".into(),
                 "validate".into(),
                 "-c".into(),
                 invalid_runtime.clone().into_os_string(),
@@ -5318,6 +5351,7 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
         );
         for args in [
             vec![
+                "cloud".into(),
                 "network".into(),
                 "update".into(),
                 "missing-instance".into(),
@@ -5326,13 +5360,9 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
                 "--target".into(),
                 "deploy".into(),
             ],
+            vec!["cloud".into(), "inspect".into(), "missing-instance".into()],
             vec![
-                "inspect".into(),
-                "missing-instance".into(),
-                "--format".into(),
-                "json".into(),
-            ],
-            vec![
+                "cloud".into(),
                 "image".into(),
                 "inspect-release".into(),
                 root.path().join("missing-release.json").into_os_string(),
@@ -5348,18 +5378,18 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
                 "json".into(),
             ],
             vec![
+                "cloud".into(),
                 "image".into(),
                 "release".into(),
                 "missing-image".into(),
-                "--portable".into(),
                 "--runtime-metadata".into(),
                 root.path().join("missing-runtime.json").into_os_string(),
                 "--output".into(),
                 root.path().join("release.json").into_os_string(),
             ],
             vec![
+                "cloud".into(),
                 "run".into(),
-                "-d".into(),
                 "--release".into(),
                 root.path().join("missing-release.json").into_os_string(),
                 "--release-digest".into(),
@@ -5382,7 +5412,7 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
             );
         }
     }
-    let remove = invoke(vec!["rm".into(), "-f".into(), "missing-instance".into()]);
+    let remove = invoke(vec!["cloud".into(), "rm".into(), "missing-instance".into()]);
     let error = String::from_utf8_lossy(&remove.stderr);
     assert!(
         !error.contains("unexpected argument") && !error.contains("unrecognized subcommand"),
@@ -5403,6 +5433,8 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
 
     // A real pre-allocation rejection creates no identity. Its recorded CA
     // attempt must still be deletable through the managed lifecycle command.
+    let mut cli = test_cli();
+    cli.shelter_bin = candidate;
     cli.state_dir = root.path().into();
     let mut state = local_state("candidate", vec![], vec![]);
     state.phase = "deploying".into();
@@ -5429,4 +5461,70 @@ fn candidate_shelter_accepts_ca_contracts_without_allocating_resources() {
         "deleted"
     );
     assert!(!work.join("deploy").exists());
+}
+
+#[test]
+fn rekor_publication_binds_the_requested_measurement_and_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let generator = dir.path().join("generator");
+    write_script(&generator, "#!/bin/sh\nprintf '%s\\n' \"$@\" > arguments\n");
+    let reference = dir.path().join("reference.json");
+    let values = serde_json::json!({
+        "measurement.uki.SHA-384":["b".repeat(96)],
+        "measurement.uki.SHA-256":["a".repeat(64)],
+        "shelter.reference-values":{"rootfs":{}}
+    });
+    write_json_atomic(&reference, &values).unwrap();
+    for (configured, expected) in [
+        (None, "image-release-1-disk"),
+        (Some("app"), "app-disk"),
+        (Some("app-disk"), "app-disk"),
+    ] {
+        let config = serde_json::from_value(serde_json::json!({
+            "cosign_key": dir.path().join("cosign.key"),
+            "artifact_id": configured, "slsa_generator":generator,
+            "artifact_version": configured.map(|_| "v2"),
+            "rv_name": configured.map(|_| "measurement.uki.SHA-256"),
+            "rekor_url": "https://rekor.example"
+        }))
+        .unwrap();
+        let published = build_image::publish_reference(
+            &test_cli(),
+            &config,
+            dir.path(),
+            "image-release-1",
+            &reference,
+            &values,
+        )
+        .unwrap();
+        let bank = if configured.is_some() {
+            "measurement.uki.SHA-256"
+        } else {
+            "measurement.uki.SHA-384"
+        };
+        let version = if configured.is_some() {
+            "v2".to_owned()
+        } else {
+            format!("sha256:{}", sha256_file(&reference).unwrap())
+        };
+        let input: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join("rekor-input.json")).unwrap())
+                .unwrap();
+        assert_eq!(input, serde_json::json!({(bank):values[bank]}));
+        assert_eq!(published["artifact_id"], expected);
+        assert_eq!(published["artifact_type"], "uki");
+        assert_eq!(published["artifact_version"], version);
+        let args = fs::read_to_string(dir.path().join("arguments")).unwrap();
+        for (flag, value) in [
+            ("--artifact-id", expected),
+            ("--artifact-version", version.as_str()),
+            ("--rekor-url", "https://rekor.example"),
+        ] {
+            assert!(args
+                .lines()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .any(|pair| pair == [flag, value]));
+        }
+    }
 }

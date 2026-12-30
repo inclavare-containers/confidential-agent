@@ -10,7 +10,7 @@ docker run --rm \
   -v "$root/target/ci-dnf-cache:/var/cache/dnf" \
   -v "$root:/src" -w /src "$image" bash -euo pipefail -c '
     bash packaging/prepare-ci-host.sh
-    dnf --setopt=keepcache=True install -y rpm-build cargo rust gcc glibc-devel pkgconf-pkg-config python3.11 curl tar git
+    dnf --setopt=keepcache=True install -y rpm-build cpio unzip cargo rust gcc glibc-devel pkgconf-pkg-config python3.11 curl tar git
     git config --global --add safe.directory /src
     packaging/build-rpm.sh /src/target/release-rpm
     rpm -qa | sort > /src/target/release-rpm/build-environment.txt

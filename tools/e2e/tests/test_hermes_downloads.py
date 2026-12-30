@@ -12,7 +12,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[3]
 # The upstream adapter's public contract; its downloader is exercised separately
 # with the real pinned source and hash-verified binaries on the deployment host.
-ADAPTER = '''import re
+ADAPTER = '''import os, re
+def npm_registry_url(url, environ):
+    return url
 from pm.downloader import Source
 
 def mirror_url(sha256):
@@ -22,7 +24,8 @@ def mirror_url(sha256):
 
 def pinned_source(url, dest, sha256):
     archive = mirror_url(sha256)
-    return Source(url, dest, sha256, fallbacks=() if url == archive else (archive,))
+    mirrored = npm_registry_url(url, os.environ)
+    return Source(mirrored, dest, sha256, fallbacks=() if mirrored == archive else (archive,))
 '''
 
 
@@ -96,7 +99,7 @@ class HermesDownloads(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(module.read_text(), ADAPTER)
         with tempfile.TemporaryDirectory() as tmp:
-            changed = ADAPTER.replace('    return Source(', '    return make_source(')
+            changed = ADAPTER.replace('    mirrored = npm_registry_url(', '    mirrored = new_url(')
             result, module, _ = self.prepare(Path(tmp), source=changed)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('unsupported Hermes binary download adapter', result.stderr)

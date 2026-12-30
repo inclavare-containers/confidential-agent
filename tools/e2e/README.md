@@ -20,12 +20,12 @@ Cases:
 | `openclaw-bailian` | `confidential-agent init openclaw` + Bailian 主路径，覆盖默认启用 PEP 的部署分支、真实 exec 沙箱、审批阻断、策略拒绝、资源限制和 TDX helper。 |
 | `openclaw-bailian-no-pep` | 同一条 `init openclaw` 主路径，额外传入 `--disable-pep`，覆盖不安装、不启用 cai-pep 的部署分支。 |
 | `openclaw-a2a` | Legacy two-OpenClaw A2A bridge coverage. |
-| `a2a-data-collab` | Two real LLM-backed agents collaborate over A2A: Analyst delegates a natural-language aggregate data task to a Data Owner, verifies no raw private rows leak, and asserts the A2A TNG routes use the pinned 2.9.2 RPM/config schema. |
+| `a2a-data-collab` | Two real LLM-backed agents collaborate over A2A: Analyst delegates a natural-language aggregate data task to a Data Owner, verifies no raw private rows leak, and asserts the A2A TNG routes use the pinned 2.13.0 RPM/config schema. |
 | `openclaw-vllm` | `init openclaw-vllm` 生成和 AppSpec 校验；设置 `E2E_OPENCLAW_VLLM_RUN_CLOUD=1` 并选择有库存的 GPU TEE zone，运行真实构建、部署、readiness/chat。未开启时不代表云端验证通过。 |
 | `openclaw-vllm-release` | 手动选择的独立 release 回归，通过证明状态和受保护入口验证真实推理，确认未启用 debug SSH；自动完整矩阵仅构建此入口的 debug 变体。 |
-| `cmaas` | CMaaS 是主 MCP E2E：自然语言 agent 经 gateway 调用 memory MCP tools，验证 MCP audit 链、虚拟 MCP audit tools、TEE evidence 绑定、TNG 2.9.2 builtin policy 的 deny/recovery 负例、非 TEE baseline rejection 和 snapshot confidentiality；不通过 host connect 直连 MCP `mcp_ports`。 |
+| `cmaas` | CMaaS 是主 MCP E2E：自然语言 agent 经 gateway 调用 memory MCP tools，验证 MCP audit 链、虚拟 MCP audit tools、TEE evidence 绑定、TNG 2.13.0 builtin policy 的 deny/recovery 负例、非 TEE baseline rejection 和 snapshot confidentiality；不通过 host connect 直连 MCP `mcp_ports`。 |
 | `trustee-duo` | 同一 state/Trustee 下部署 OpenClaw Bailian 与 Codex Bailian，覆盖真实对话、同步/状态、无 CLI 重注入的 reboot 恢复、Trustee fail-closed、逐个销毁与最终清理。 |
-| `hermes-agent` | `init hermes` 生成的普通 mkosi 路径：构建期通过官方 installer 从 Hermes 源码安装，运行期通过 `cai-hermes-agent.service` 启动，并覆盖资源注入、deploy、connect、health/chat probe 和失败诊断。 |
+| `hermes-agent` | `init hermes` 生成的Shelter 构建路径：构建期通过官方 installer 从 Hermes 源码安装，运行期通过 `cai-hermes-agent.service` 启动，并覆盖资源注入、deploy、connect、health/chat probe 和失败诊断。 |
 | `claude-code` | Claude Code CLI on Bailian qwen4-max through the Anthropic-compatible endpoint, with SSH chat and TDX skill probes. |
 | `codex` | Codex CLI on Bailian qwen4-max through Responses API, with SSH chat, TDX skill, and TNG-protected app-server remote probes. |
 | `cli-command-matrix` | Local CLI branch matrix plus an optional real-cloud publish/deploy lane when `E2E_MATRIX_REAL_CLOUD=1`. |
@@ -77,9 +77,9 @@ The build phase must not read `peerings.yaml` and must not render Shelter runtim
 
 CMaaS is the exception to the host `connect start` probe pattern. Its MCP port is `mcp_ports ⊆ mesh_ports`, so the E2E probe runs from the peer agent inside the confidential mesh and also asserts that `connect --render-only --service cmaas` fails. The test must not expose or probe MCP `mcp_ports` through host connect.
 
-The scripts do not unset proxy variables internally. If your host needs a proxy for external model APIs while image builds (mkosi/DNF package repositories) and cloud deployment must connect directly, use the outer `env -u ...` wrapper shown above for full E2E runs.
+The scripts do not unset proxy variables internally. If your host needs a proxy for external model APIs while image builds (Shelter/DNF package repositories) and cloud deployment must connect directly, use the outer `env -u ...` wrapper shown above for full E2E runs.
 
-Host prerequisites include the cagent/Shelter RPMs, `python3.11`, `jq`, `openssl`, and `ssh`. Add `/usr/libexec/cagent/bin` to PATH for native `aliyun` and signing tools. Cargo is only needed when building CA from source; Docker is not required for the standard image build/deploy flow. OpenClaw gateway probes additionally need the host `node` and `openclaw` clients. Explicit OCI-source cases may require Podman. `rekor-cli` is shared with the Shelter RPM.
+Host prerequisites include the cagent/Shelter RPMs, `python3.11`, `jq`, `openssl`, and `ssh`. Add `/usr/libexec/cagent/bin` to PATH for native `aliyun` and signing tools. Cargo is only needed when building CA from source. Local builds and disk inspection use Docker by default. For native builds install the Shelter builder dependencies and set `CA_BUILD_BACKEND=native`. Deployment of published images does not use Docker. OpenClaw gateway probes additionally need the host `node` and `openclaw` clients. Native OCI-source builds also require Podman.
 The Trustee case also requires `setsid` and `terraform`. Both suite and standalone case entrypoints add the normal Shelter RPM's `/usr/libexec/shelter/bin` directory to the tool search path, so its packaged Terraform can satisfy this requirement. Timed-out deployments are stopped as a process group so Shelter/Terraform descendants cannot hold deployment locks during cleanup.
 OpenClaw token probes use separate client state for valid and invalid credentials
 and check the JSON RPC authentication result. A reachable WebSocket or a zero
@@ -128,7 +128,7 @@ Provider credentials:
 - Bailian cases: `DASHSCOPE_API_KEY` or `BAILIAN_API_KEY`.
 - All-in-one Qoder: validate native authentication and the selected model using a private copy of the current config before starting cloud builds. A stored refresh-token expiry alone does not prove that the server still accepts the session. Keep the original config unchanged and supply the validated copy through `E2E_QODER_NATIVE_CONFIG`.
 - Rekor mode: `E2E_COSIGN_KEY` or an auto-generated key under the work dir. Auto-generation uses `confidential-agent key generate-cosign` with the configured native tools directory.
-- `a2a-data-collab`: defaults to unsigned AgentCards. Set `E2E_A2A_SIGNING=1` to exercise Sigstore keyless AgentCard signing; signed mode needs `CA_A2A_SIGSTORE_IDENTITY_TOKEN` or CI OIDC token request envs. `A2A_SIGNER_ISSUER` / `A2A_SIGNER_SUBJECT` may be set explicitly; otherwise a JWT `CA_A2A_SIGSTORE_IDENTITY_TOKEN` is decoded for `iss` / `sub`.
+- `a2a-data-collab` defaults to unsigned cards. Set `E2E_A2A_SIGNING=1` to sign both AgentCards with Sigstore. Provide `CA_A2A_SIGSTORE_IDENTITY_TOKEN` as a JWT or an absolute path to a current token, or use the CI OIDC provider. Pin `A2A_SIGNER_ISSUER` and `A2A_SIGNER_SUBJECT` to the issuer and certificate SAN. For GitHub Actions use the workflow URI from `job_workflow_ref`. The case checks rejection of an incorrect subject and acceptance of the actual signer by both the CLI and the guest daemon.
 
 Relative `E2E_WORK_DIR`, `E2E_STATE_DIR`, and `E2E_COSIGN_KEY` inputs are normalized to absolute paths before init/rendering, so validation behaves the same from any caller working directory.
 Empty environment values are treated as unset and fall back to defaults.
@@ -141,7 +141,7 @@ Artifacts:
 - Init-covered cases write the real `confidential-agent init` output under the work dir and run the generated AppSpec directly.
 - Legacy non-init cases may still keep checked-in templates under `tools/e2e/cases/<case>/templates/`.
 
-All CA image builds use mkosi. The runner verifies Shelter `initrd.binaries` support and records the selected binary SHA256. Cleanup failures make the case fail. Use fresh work/state directories when validating a Shelter upgrade; do not reuse old build artifacts.
+The runner records the selected Shelter binary SHA256. Resuming a shared producer runs `image verify` on each existing artifact before publication. Cleanup failures make the case fail. Use fresh work/state directories when validating a Shelter upgrade; do not reuse old build artifacts.
 
 ### Shared-image consumers
 
@@ -207,22 +207,24 @@ that URL through `trustee-gateway.service`.
 
 ### Clean ECS build host
 
-Use a new Alibaba Cloud Linux 3 system image and copy only the CA source tree
-and the single Shelter RPM in `hack/`. Do not copy a workstation's Cargo cache,
-package cache, built CA binaries, container images, or prebuilt guest images.
-Run the normal installer, then repeat it to check idempotency:
+Use a new Alibaba Cloud Linux 3 system image, the matching cagent source
+tree and the release directory containing the verified cagent and Shelter RPMs.
+Install both packages from that directory and repeat the installation to check
+idempotency. Keep host caches, container images and prebuilt guest disks off
+the new host.
 
 ```bash
-one-click/install.sh install-only --non-interactive --yes --skip-host-openclaw
+bash "$RELEASE_DIR/install-rpm.sh" --from-dir "$RELEASE_DIR"
+bash "$RELEASE_DIR/install-rpm.sh" --from-dir "$RELEASE_DIR"
 tools/e2e/prepare-host.sh
-rpm -V shelter cryptpilot-fde-host
+rpm -V cagent shelter
 hack/check-shelter.sh /usr/bin/shelter
 ```
 
-The Shelter RPM bundles the Cryptpilot guest pinned in its `PKGINFO`; check that
-metadata for the source commit and any pending upstream fix. Its host tool and
-convert/enhance scripts are installed from the system package repository through
-the `cryptpilot-fde-host` dependency.
+Shelter bundles the matching Cryptpilot host tools in
+`/usr/libexec/shelter/bin` and the guest binary in
+`/usr/libexec/shelter/cryptpilot-fde-guest`. Its source and digest are in
+`/usr/share/doc/shelter/cryptpilot-fde-guest/PKGINFO`.
 
 For the real cloud matrix, use the newly installed CA executables under
 `/usr/bin` (RPM) or `/usr/local/bin` (source install), set `E2E_SKIP_CARGO_BUILD=1`, `E2E_SKIP_SHELTER_INSTALL=1`,
@@ -342,7 +344,7 @@ The suite records a fresh cloud run identity for each case, preventing concurren
 Trustee fixtures from sharing names or idempotency tokens. Standalone runs also
 add a random suffix by default; an explicit `E2E_RUN_ID` is preserved for recovery.
 Published fixtures are retained until consumers finish and then removed by the
-producer. Disposable Trustees are isolated per lane. `--trustee-outage-control`
+producer. Disposable Trustees are isolated per lane. GPU inference cases install the pinned NVIDIA NVAT runtime on their Trustee and configure the attestation service to use the Alibaba Cloud Linux CA bundle. `--trustee-outage-control`
 can invoke the owned Trustee lifecycle adapter with `stop` and `start` when it
 runs on a separate ECS instance.
 

@@ -10,7 +10,7 @@ build:
 
   image_name: cmaas-agent
   resize: 30G
-  packages: [ca-certificates, curl, jq, nodejs, npm, tar, xz]
+  packages: [ca-certificates, curl, jq, libatomic, nodejs, npm, tar, xz]
   files:
     - source: ./files/agent-client.mjs
       target: /usr/local/share/confidential-agent/cmaas/agent-client.mjs

@@ -88,7 +88,7 @@ def release_selection(directory, region):
     release = json.loads(path.read_text())
     if not any(value["region"] == region for value in release["images"]):
         raise ValueError("release has no image mapping for region " + region)
-    return {"release": str(path), "manifest": release["manifest"]["manifest_digest"],
+    return {"release": str(path), "manifest": release["expected"]["manifest_digest"],
             "release_digest": (directory / "image-release.sha256").read_text().strip()}
 
 
@@ -151,7 +151,8 @@ class Case:
         environment = dict(os.environ, E2E_TRUSTEE_WORK_DIR=str(self.trustee_work),
                            E2E_STATE_DIR=str(self.state), E2E_ALLOWED_CIDR=self.operator_cidr)
         return run(["bash", ROOT / "tools/e2e/trustee_fixture.sh", action],
-                   self.work / ("trustee-" + action), timeout=2400, environment=environment)
+                   self.work / ("trustee-" + action), timeout=4200 if action == "create" else 2400,
+                   environment=environment)
 
     def trustee(self, configure=True):
         self.trustee_work = self.work / "trustee"

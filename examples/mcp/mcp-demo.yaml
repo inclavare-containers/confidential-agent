@@ -14,6 +14,7 @@ build:
   resize: 30G
   packages:
     - ca-certificates
+    - libatomic
     - nodejs
     - npm
   scripts:
@@ -38,7 +39,7 @@ attestation:
   reference_values: rekor
   rekor:
     cosign_key: ./cosign.key
-    slsa_generator: /usr/libexec/shelter/slsa/slsa-generator
+    slsa_generator: /usr/libexec/cagent/slsa/slsa-generator
     required: true
 
 resources: {}

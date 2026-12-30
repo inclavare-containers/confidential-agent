@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: openanolis/trustee
-          ref: 0215708b020f6e668c37ffedb510603f38b87dfb # v1.10.2
+          ref: ee2915a6cb1f9b8a95175ca921ae047a106ae254 # v1.11.4
           path: trustee
           persist-credentials: false
       - name: Build the native challenge client with the Rust TDX verifier
@@ -83,11 +83,11 @@ jobs:
           python-version: '3.11'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Install test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm openssh-server
+          sudo apt-get install -y rpm rpm2cpio cpio unzip openssh-server
           sudo install -d -m 0755 /run/sshd
       - name: Check versions and scripts
         run: |
@@ -112,8 +112,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/openclaw-fixture"
           version="$(python3.11 -c 'import json; print(json.load(open("software-versions.json"))["openclaw"])')"
-          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/openclaw-fixture" "openclaw@$version"
-          tar -xzf "$RUNNER_TEMP/openclaw-fixture/openclaw-$version.tgz" -C "$RUNNER_TEMP/openclaw-fixture"
+          npm install --prefix "$RUNNER_TEMP/openclaw-fixture" --ignore-scripts --omit=dev --no-audit --no-fund "openclaw@$version"
       - name: Test E2E orchestration
         run: |
           export CA_BIN="$PWD/target/debug/confidential-agent" CA_PEP_BIN="$PWD/target/debug/cai-pep" CA_TOOLS_DIR="$RUNNER_TEMP/cagent-tools"
@@ -124,7 +123,7 @@ jobs:
               *) bash "$test" ;;
             esac
           done
-          for test in tools/e2e/tests/*.mjs; do node "$test" "$RUNNER_TEMP/openclaw-fixture/package"; done
+          for test in tools/e2e/tests/*.mjs; do node "$test" "$RUNNER_TEMP/openclaw-fixture/node_modules/openclaw"; done
 
   rpm:
     needs: checks

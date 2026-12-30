@@ -156,9 +156,10 @@ def service_state(root: Path, service_id: str, phase: str, public_ip="", image_p
             linked_image.hardlink_to(image_path)
     source_sha = hashlib.sha256(image_path.read_bytes()).hexdigest() if image_path.exists() else "0" * 64
     build_id = f"{service_id}-agent-release"
-    build_result = image_dir / "build-result.json"
+    build_result = service_dir / "shelter" / "publications" / build_id / "build-result.json"
+    build_result.parent.mkdir(parents=True, exist_ok=True)
     build_result.write_text(json.dumps({
-        "id": build_id,
+        "tag": build_id,
         "image_path": str(image_path),
         "reference_value": None,
         "rekor_value": None,
@@ -361,7 +362,8 @@ PY
   jq -e 'map(select(.service_id == "matrix")) | length > 0 and all(.image_present == false) and any(.[] | .publications[]; .image_id == "m-matrixpublished")' "$WORK_DIR/image-list-after-rm.out" >/dev/null
 
   matrix_generate_fixtures
-  matrix_expect_failure image-publish-mismatch "does not match requested service" image publish wrong --spec "$WORK_DIR/matrix.yaml" --no-wait
+  sed 's/^  id: matrix$/  id: wrong/' "$WORK_DIR/matrix.yaml" > "$WORK_DIR/mismatch.yaml"
+  matrix_expect_failure image-publish-mismatch "does not match requested service" image publish matrix --spec "$WORK_DIR/mismatch.yaml" --no-wait
   matrix_expect_success image-unpublish-no-match image unpublish matrix --image-id m-not-present
 
   matrix_expect_success a2a-list-empty a2a list
@@ -526,9 +528,9 @@ matrix_generate_real_cloud_fixture() {
 }
 
 matrix_run_real_cloud_publish_flow() {
-  MATRIX_REAL_REGION="${E2E_REGION:-cn-hongkong}"
-  MATRIX_REAL_ZONE_ID="${E2E_ZONE_ID:-$(default_tdx_zone_id "$MATRIX_REAL_REGION")}"
-  MATRIX_REAL_INSTANCE_TYPE="${E2E_INSTANCE_TYPE:-$(default_tdx_instance_type "$MATRIX_REAL_REGION")}"
+  MATRIX_REAL_REGION="$REGION"
+  MATRIX_REAL_ZONE_ID="$ZONE_ID"
+  MATRIX_REAL_INSTANCE_TYPE="$DEFAULT_INSTANCE_TYPE"
   MATRIX_REAL_WORK_DIR="$WORK_DIR/real-cloud"
   MATRIX_REAL_STATE_DIR="$MATRIX_REAL_WORK_DIR/state"
   MATRIX_REAL_CASE_DIR="$MATRIX_REAL_WORK_DIR/rendered"

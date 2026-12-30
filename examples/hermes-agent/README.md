@@ -1,7 +1,7 @@
 # Hermes Agent
 
-This example builds a regular mkosi image for Hermes Agent on port `8642`.
-During the mkosi post-install step, it clones the official Hermes Agent source
+This example builds a regular Shelter image for Hermes Agent on port `8642`.
+During the Shelter post-install step, it clones the official Hermes Agent source
 with GitHub fallback and runs the official installer with `--skip-browser`,
 `--skip-setup`, and `--non-interactive`. At runtime,
 `cai-hermes-agent.service` starts `/usr/local/bin/hermes gateway run` as the
@@ -62,10 +62,10 @@ export HERMES_BRANCH='main'
 export HERMES_COMMIT=''
 ```
 
-Fresh installs fetch a small branch tip without checking out its files, then
-extend that branch's history far enough to verify the pinned commit's ancestry.
-Full history remains a fallback. The selected commit is checked out only after
-that verification; a pin from another branch is rejected.
+With the default settings, the build clones the release tag at depth one and
+checks out the exact commit pinned in `software-versions.json`. For custom
+branch and commit selections, the build fetches the branch history needed
+to verify ancestry. A pin from another branch is rejected.
 
 Set `CA_GITHUB_PROXY_URL` to override the GitHub fallback proxy. The default is
 `https://gh-proxy.org/`. Set `HERMES_PYPI_INDEX_URL` or `UV_INDEX_URL` to
@@ -79,8 +79,8 @@ total timeout, allowing the upstream hash-verified artifact mirror to handle
 unavailable GitHub downloads. Override these with
 `HERMES_DOWNLOAD_CONNECT_TIMEOUT_SEC` and `HERMES_DOWNLOAD_TIMEOUT_SEC`.
 
-The build uses every stage declared by the official installer. After repository
-checkout, it maps frozen PyPI artifact URLs to
+The build checks out the selected revision once and runs the remaining stages
+in the official installer manifest in order. It maps frozen PyPI artifact URLs to
 `https://mirrors.aliyun.com/pypi/packages/`; package versions, SHA-256 hashes,
 registry identity and dependency markers stay unchanged. Set
 `HERMES_PYPI_ARTIFACT_MIRROR` to another HTTPS artifact prefix, or to an empty

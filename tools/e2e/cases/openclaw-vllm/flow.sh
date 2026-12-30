@@ -184,8 +184,8 @@ run_case() {
   mapfile -d '' init_args < <(init_common_args "$INIT_OUTPUT_DIR" "$DISK_GB")
   init_args+=(
     --gateway-token "$token"
-    --openclaw-version "${E2E_OPENCLAW_VERSION:-2026.10.3}"
-    --node-version "${E2E_OPENCLAW_NODE_VERSION:-24.21.0}"
+    --openclaw-version "${E2E_OPENCLAW_VERSION:-2026.12.22}"
+    --node-version "${E2E_OPENCLAW_NODE_VERSION:-26.15.1}"
     --npm-registry "${E2E_NPM_REGISTRY:-https://registry.npmmirror.com/}"
     --vllm-build-variants "$VLLM_BUILD_VARIANTS"
   )
@@ -227,7 +227,7 @@ run_case() {
     local key="${ssh_lines[1]}"
     wait_for_ssh "$host" "$key"
     local expected_guest_digest actual_guest_digest
-    expected_guest_digest="$(sha256sum /usr/libexec/shelter/cryptpilot-fde-guest | awk '{print $1}')"
+    expected_guest_digest="$(sha256sum "${SHELTER_LIBEXEC_DIR:-/usr/libexec/shelter}/cryptpilot-fde-guest" | awk '{print $1}')"
     actual_guest_digest="$(ssh_guest "$key" "$host" 'sha256sum /usr/bin/cryptpilot-fde' | awk '{print $1}')"
     [[ "$actual_guest_digest" == "$expected_guest_digest" ]] || { echo "GPU guest Cryptpilot differs from fde-guest" >&2; return 1; }
     record "- GPU guest Cryptpilot matches fde-guest ($actual_guest_digest)."

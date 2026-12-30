@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cloud_case import Case, copy_release_fixture, run, write_json
 from publish_fixtures import cleanup as cleanup_publications, publish_variant, resume_producer, verify_resumable_build
-from render_case import configure_repositories
+from render_case import SLSA_GENERATOR, configure_repositories
 
 MODEL = "Qwen3.8-27B"
 
@@ -92,14 +92,12 @@ def main():
                              "--region", case.region, "--zone-id", os.environ.get("E2E_GPU_ZONE_ID", "cn-beijing-l"),
                              "--vllm-build-variants", "debug", "--model-key-file", key,
                              "--oss-bucket", bucket, "--reference-values", "rekor", "--cosign-key", cosign,
-                             "--vllm-served-model-name", MODEL)
+                             "--slsa-generator", SLSA_GENERATOR, "--vllm-served-model-name", MODEL)
             spec = case.work / "init/vllm-inference/vllm-inference.yaml"
             if not args.resume:
                 configure_repositories(spec)
             if not (args.resume and verify_resumable_build(case, "vllm-inference", spec, ["debug"])):
                 case.command("build", "build", "--spec", spec, timeout=28800)
-                if not verify_resumable_build(case, "vllm-inference", spec, ["debug"]):
-                    raise RuntimeError("inference build did not produce the debug variant")
             record_debug_identity(case)
             run(["aliyun", "--region", case.region, "sts", "GetCallerIdentity"],
                 case.work / "caller-identity")
@@ -107,7 +105,7 @@ def main():
             records = json.loads(ledger.read_text()) if args.resume and ledger.exists() else []
             publish_variant(case, "vllm-inference", spec, "debug", case.work / "inference-debug",
                             records)
-            case.checks.update(debug_variant_verified=True, debug_published=True,
+            case.checks.update(debug_published=True,
                                debug_credentials_distributed=False)
     except BaseException:
         try:

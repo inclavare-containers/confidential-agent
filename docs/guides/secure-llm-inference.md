@@ -28,7 +28,13 @@
 | 密钥管理   | 模型解密密钥与运行时配置仅在远程证明通过后注入，challenge 模式确保密钥不下发到未证明实例。     |
 | 通信链路   | 采用基于HPKE的端到端信封加密协议，远程证明验证实例身份后才建立通道，推理流量全程加密传输。                |
 
-当前 challenge/Trustee 证明链校验 TDX 来宾和 UKI 度量。GPU CC 由启动脚本配置，debug 验收检查其运行状态；当前取密钥策略未绑定独立的 GPU 远程证明结果。
+### GPU 证明与部署机依赖
+
+GPU 模板在根盘解锁前加载驱动和 NVML，并用 `nvidia-smi -pm 1` 保持设备可用，直到来宾内的持久化服务接管。Guest Components 1.8.1 将发现的 GPU 报告绑定到 TDX 证明。Trustee 1.11.4 在校验 TDX、启动度量和所附 GPU 报告后才允许取密钥。调试版还会在模型推理时检查 GPU 机密计算状态。
+
+默认使用 NVIDIA 的本地验证器。运行 challenge 的部署机或提供验证的 Trustee 主机需要安装 [NVAT 2.x](https://developer.nvidia.com/nvat-downloads) 的 `nvattest` 和 `libnvat`，并能访问 NVIDIA RIM 和 OCSP 服务。CPU 镜像无需安装这两个软件包。
+
+阿里云 Linux 3 x86_64 的 vLLM 一键部署会从 NVIDIA 下载并校验 NVAT 2.1.0 安装包。使用 `--skip-deps`、单独安装的 CLI 或部署 ZIP 时，请在验证端自行安装 NVAT。非默认安装路径可用 `TRUSTEE_NVIDIA_LOCAL_VERIFIER_PATH` 指向 `nvattest` 的绝对路径。外部 Trustee 在 RHEL 系统上可设置 `TRUSTEE_NVIDIA_TLS_CA_CERT=/etc/pki/tls/certs/ca-bundle.crt`。cagent 在阿里云 Linux 上会为本地 challenge 客户端设置该证书路径。
 
 ### 部署架构
 
@@ -235,7 +241,7 @@ sh "$INSTALL_SCRIPT"
 | Instance Type        | `ecs.gn8v-tee.4xlarge`                                 | 默认 TDX 异构机密计算实例规格。               |
 | System Disk          | `512G`                                                 | 镜像与运行态所需磁盘空间。                    |
 | Replicas            | `1`                                                    | 运行vLLM的gn8v-tee实例副本数。                                |
-| vLLM Version         | `0.28.0`                                               | vLLM 推理引擎版本。                           |
+| vLLM Version         | `0.36.0`                                               | vLLM 推理引擎版本。                           |
 | vLLM Port            | `8080`                                                 | vLLM OpenAI 兼容 API 端口。                   |
 | Served Model Name    | `Qwen3.8-27B`                                            | vLLM 对外暴露的模型名称。                     |
 | Reference Value      | `rekor`                                                | 构建后将参考值上传 Rekor，部署时使用 Rekor 验证。 |
@@ -380,14 +386,14 @@ TNG隧道监听在部署机本地 `127.0.0.1:8080`。通过 `curl http://127.0.0
 
 | 访问方式 | 获取方式 |
 | --- | --- |
-| 代理网关（HTTP代理/socks5代理/透明代理）| 可从[GitHub仓库](https://github.com/inclavare-containers/TNG/releases/tag/v2.9.2)获取二进制/容器，[文档及示例](https://github.com/inclavare-containers/TNG/blob/v2.9.2/docs/configuration_zh.md) |
-| Python SDK | `pip install tng-sdk==2.9.2`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.9.2/tng-python) |
-| Go SDK | 使用 TNG `v2.9.2` 源码中的 `tng-go` 模块，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.9.2/tng-go) |
-| JS SDK | `npm i @inclavare-containers/tng@2.9.2`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.9.2/tng-wasm) |
+| 代理网关（HTTP代理/socks5代理/透明代理）| 可从[GitHub仓库](https://github.com/inclavare-containers/TNG/releases/tag/v2.13.0)获取二进制/容器，[文档及示例](https://github.com/inclavare-containers/TNG/blob/v2.13.0/docs/configuration_zh.md) |
+| Python SDK | `pip install tng-sdk==2.13.0`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.13.0/tng-python) |
+| Go SDK | 使用 TNG `v2.13.0` 源码中的 `tng-go` 模块，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.13.0/tng-go) |
+| JS SDK | `npm i @inclavare-containers/tng@2.13.0`，[文档及示例](https://github.com/inclavare-containers/TNG/tree/v2.13.0/tng-wasm) |
 
 这些集成方式需要配置与部署一致的加密协议、证明策略和参考值。可用 `confidential-agent connect --service vllm-inference --render-only` 查看当前客户端配置；不要使用 SDK 示例中的 `no_ra=True` 替代证明验证。HTTP/SOCKS5 代理按 IP 过滤目标时使用 `ip` 或 `ip_cidr`，`domain` 只匹配域名。
 
-Go SDK 的未指定版本安装命令可能返回 `no matching versions`。取得 TNG `v2.9.2` 源码后，可在已有 Go 项目中使用本地模块：
+Go SDK 的未指定版本安装命令可能返回 `no matching versions`。取得 TNG `v2.13.0` 源码后，可在已有 Go 项目中使用本地模块：
 
 ```bash
 go mod edit -require=github.com/inclavare-containers/tng/tng-go@v0.0.0
@@ -417,10 +423,10 @@ sh "$INSTALL_SCRIPT" cleanup \
 
 部署流程默认使用 Rekor 透明日志存储镜像参考值，远程证明过程中自动从 Rekor 获取日志条目进行验证。您可以通过以下方式对 Rekor 日志条目进行审计，验证供应链完整性。
 
-构建完成后，可在状态目录下找到 Rekor metadata：
+构建完成后，可在状态目录下找到 Rekor 上传回执：
 
 ```bash
-find "$HOME/.confidential-agent" -name "*.rekor-meta.json" -print
+find "$HOME/.confidential-agent" -name "rekor-v1-upload.txt" -print
 ```
 
 每个条目对应一份 SLSA provenance，包含 log index 和 entry URL。一键脚本输出的 Rekor 上传日志示例：
@@ -432,8 +438,8 @@ Created entry at index 1205944956, available at: https://rekor.sigstore.dev/api/
 验证包含性（inclusion proof），确认记录镜像参考值的条目确实存在于 Rekor 的默克尔树根中：
 
 ```bash
-LOG_INDEX="<本次构建的 log index>" # 从本次上传日志或 Rekor metadata 读取，不能使用上面的示例值
-/usr/libexec/shelter/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
+LOG_INDEX="<本次构建的 log index>" # 从本次上传日志或 Rekor 上传回执 读取，不能使用上面的示例值
+/usr/libexec/cagent/bin/rekor-cli verify --log-index "$LOG_INDEX" --rekor_server https://rekor.sigstore.dev
 ```
 
 如果输出中包含两段相同的 hash 值，则说明验证成功：
@@ -446,7 +452,7 @@ Expected Root Hash: 1291abcee27148a4c00241ba8719f798ce060e8a5ccc8b18249017c25c6d
 验证一致性（consistency proof），确保 Rekor 上存储的参考值条目没有被删改：
 
 ```bash
-/usr/libexec/shelter/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev
+/usr/libexec/cagent/bin/rekor-cli loginfo --rekor_server https://rekor.sigstore.dev
 ```
 
 首次运行保存当前日志检查点；保留本地检查点后再次运行，才能验证新旧检查点之间的一致性。首次输出成功不能单独证明跨检查点一致性。

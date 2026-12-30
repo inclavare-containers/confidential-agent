@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 from cloud_case import Case, ROOT, copy_release_fixture, run, write_json
-from render_case import configure_repositories
+from render_case import SLSA_GENERATOR, configure_repositories
 
 # Inference has its own producer; all-in-one consumers need only this image.
 REQUIRED_PUBLICATIONS = {("allinone-builder", "release"), ("allinone-hardened-builder", "release")}
@@ -30,7 +30,7 @@ def allinone_spec(case, cosign, resume=False, *, hardened=False):
     case.command("init-" + service, "init", "--stage", "build", "--non-interactive",
                  "--service-id", service,
                  "--output-dir", case.work / "init", "--region", case.region,
-                 "--reference-values", "rekor", "--cosign-key", cosign)
+                 "--reference-values", "rekor", "--cosign-key", cosign, "--slsa-generator", SLSA_GENERATOR)
     configure_repositories(spec)
     if hardened:
         contents, count = re.subn(r"(?m)^  ssh: true$", "  ssh: false", spec.read_text())
@@ -51,7 +51,7 @@ def allinone_spec(case, cosign, resume=False, *, hardened=False):
 def verify_full_hardening_build(case):
     manifest = json.loads((case.state / "services/allinone-hardened-builder/manifest.json").read_text())
     rendered = Path(manifest["shelter_config"]).read_text()
-    assert re.search(r"(?m)^  harden:\n    enabled: true\n    mode: full$", rendered), \
+    assert re.search(r"(?m)^    harden:\n      enabled: true\n      mode: full$", rendered), \
         "strict allinone release was not built with FULL HARDENING"
     assert manifest.get("debug_ssh") is None and manifest.get("ssh") is None
     contract = manifest["runtime_contract"]
@@ -103,16 +103,18 @@ def verify_resumable_build(case, service, spec, variants):
         selected = manifest.get("variants", {}).get(variant)
         if not selected:
             raise RuntimeError("publisher resume is missing a completed build variant: " + variant)
-        artifact = Path(selected["build_result"]).with_name("artifact-manifest.json").resolve()
+        result = json.loads(Path(selected["build_result"]).read_text())
+        artifact = Path(result["image_path"]).with_name("artifact-manifest.json").resolve()
         if not artifact.is_relative_to(case.state.resolve()) or not artifact.is_file():
             raise RuntimeError("publisher resume artifact is missing or outside its owned state")
-        artifacts.append((variant, artifact))
+        artifacts.append((variant, artifact, result["artifact"]["manifest_digest"]))
     # Rehash and reverify the actual disk, boot sidecars and security contract.
     # A recorded success alone is insufficient to resume a publication.
-    for variant, artifact in artifacts:
-        run([os.environ.get("CA_SHELTER_BIN", "shelter"), "--work-dir", manifest["shelter_work_dir"],
-             "image", "verify", artifact, "--format", "json"],
+    for variant, artifact, digest in artifacts:
+        checked = run([case.ca, "--state-dir", case.state, "image", "verify", artifact],
             case.work / ("resume-verify-" + service + "-" + variant), timeout=7200)
+        if json.loads(checked.stdout)["manifest_digest"] != digest:
+            raise RuntimeError("verified artifact differs from the original build: " + variant)
     case.checks.setdefault("resumed_builds_verified", []).append(service)
     return True
 

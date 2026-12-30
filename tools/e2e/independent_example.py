@@ -16,6 +16,12 @@ def stage(example, target):
     shutil.copytree(source, target, dirs_exist_ok=True)
     spec = target / (example + ".yaml")
     contents = spec.read_text().replace("../cli-agents/files/", str(ROOT / "examples/cli-agents/files") + "/")
+    # The guest probes for these cases connect using the debug SSH key.
+    if example in ("codex", "hermes-agent", "openclaw"):
+        contents = re.sub(r"(?m)^  variants:\n(?:    .*\n)+",
+                          "  variants:\n    release: {enabled: false}\n    debug: {enabled: true}\n",
+                          contents)
+        contents = contents.replace("image_variant: release", "image_variant: debug")
     contents = contents.replace("source: /usr/bin/cai-pep", "source: " + yaml_quote(env["CA_PEP_BIN"]))
     for field, value in [("region", env["REGION"]), ("zone_id", env["ZONE_ID"]),
                          ("instance_type", env["INSTANCE_TYPE"]), ("disk_gb", int(env["DISK_GB"]))]:
@@ -49,7 +55,9 @@ def stage(example, target):
             plugins["allow"].remove("cai-pep")
             del plugins["entries"]["cai-pep"]
             contents = re.sub(r"(?m)^    - source: [^\n]*\n      target: ([^\n]*)\n(?:      executable: true\n)?",
-                              lambda entry: "" if "pep" in entry[1] or "tdx-remote-attestation" in entry[1] else entry[0],
+                              lambda entry: "" if Path(entry[1]).name in {
+                                  "cai-pep", "cai-pep-plugin", "cai-pep-default-policy.json",
+                                  "patch-openclaw-cai-pep.js"} else entry[0],
                               contents)
         files["openclaw.json"] = json.dumps(config, indent=2)
         exports.update(OPENCLAW_VERSION=env.get("E2E_OPENCLAW_VERSION", PINS["openclaw"]),

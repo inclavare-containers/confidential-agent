@@ -182,7 +182,6 @@ struct PrepareOptions {
     build_id: Option<String>,
     image_variant: Option<String>,
     include_deploy: bool,
-    resolve_container_images: bool,
     deploy_names: Option<DeployNames>,
     mesh_peer_cidrs: Vec<String>,
     peerings: PeeringsFile,
@@ -434,8 +433,18 @@ struct DeployObservation {
     slb_vip: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct BuildArtifact {
+    manifest_sha256: String,
+    manifest_digest: String,
+    source_sha256: String,
+    source_size: u64,
+}
+
 #[derive(Debug, Deserialize)]
 struct ShelterBuildResult {
+    // Imported cloud images have no local build.
+    artifact: Option<BuildArtifact>,
     #[serde(rename = "tag", alias = "id")]
     id: String,
     image_path: PathBuf,
@@ -601,6 +610,11 @@ const DEFAULT_POLICY: &str = include_str!("../../tools/policies/trustee-opa-defa
 #[cfg(any(feature = "full", test))]
 const LOCAL_DEV_POLICY: &str = include_str!("../../tools/policies/trustee-opa-local-dev.rego");
 
+#[cfg(any(feature = "full", test))]
+mod build_image;
+mod builder;
+#[cfg(any(feature = "full", test))]
+use build_image::build_image;
 mod commands;
 #[cfg(test)]
 use commands::deploy_shelter_args;
@@ -625,13 +639,6 @@ fn prepare(
     let mut spec = AgentSpec::from_path(spec_path)?;
     if let Some(variant) = options.image_variant.as_ref() {
         spec.deploy.image_variant = Some(variant.clone());
-    }
-    if options.resolve_container_images {
-        if let Some(container) = &mut spec.build.container {
-            if let Some(image) = container.image.as_mut() {
-                *image = resolve_build_container_image(image)?;
-            }
-        }
     }
     spec.ensure_mvp_supported()?;
 
@@ -704,7 +711,7 @@ fn prepare(
                 executable: file.executable,
             }));
         if spec.deploys_debug_image() {
-            stage_mkosi_debug_ssh_authorized_keys(
+            stage_debug_ssh_authorized_keys(
                 &mut assets,
                 &paths,
                 spec.build
@@ -723,12 +730,6 @@ fn prepare(
         .clone()
         .unwrap_or_else(|| shelter_build_id(&spec));
     let render_options = ShelterRenderOptions {
-        build_id: Some(build_id.clone()),
-        images_dir: Some(paths.artifacts_dir.clone()),
-        cache_dir: Some(paths.cache_dir.clone()),
-        terraform_dir: terraform_dir.clone(),
-        include_deploy: options.include_deploy,
-        local_image_source: None,
         deploy_resource_name: options
             .deploy_names
             .as_ref()
@@ -756,7 +757,7 @@ fn prepare(
     } else {
         (
             paths.rendered_config.clone(),
-            render_build_config(&spec, &assets, &render_options)?,
+            render_build_config(&spec, &assets)?,
         )
     };
     fs::write(&rendered_path, rendered)
@@ -1414,13 +1415,8 @@ ForwardToConsole=no
 ForwardToKMsg=no
 ForwardToSyslog=no
 EOF
-expected_tng_nevra='trusted-network-gateway-2.9.2-1.al8.x86_64'
-installed_tng_nevra="$(rpm -q trusted-network-gateway 2>/dev/null || true)"
-if [ "$installed_tng_nevra" != "$expected_tng_nevra" ]; then
-    echo "unexpected TNG package: got '$installed_tng_nevra', expected '$expected_tng_nevra'" >&2
-    exit 1
-fi
-expected_tng_version='tng 2.9.2'
+mkdir -p /etc/tng
+expected_tng_version='tng 2.13.0'
 installed_tng_version="$(/usr/bin/tng --version | sed -n '1p')"
 if [ "$installed_tng_version" != "$expected_tng_version" ]; then
     echo "unexpected TNG binary: got '$installed_tng_version', expected '$expected_tng_version'" >&2
@@ -1441,6 +1437,14 @@ ExecStartPre=/usr/bin/ssh-keygen -A
 EOF
     systemctl enable sshd.service || true
 fi
+
+# The CDH unit is Type=simple. Its process can be up while the socket
+# left by early boot is still refusing the API server's first connection.
+mkdir -p /etc/systemd/system/trustiflux-api-server.service.d
+cat > /etc/systemd/system/trustiflux-api-server.service.d/30-cagent-cdh.conf <<'EOF'
+[Service]
+ExecStartPre=/bin/bash -c 'until /usr/sbin/ss -Hxln src /run/confidential-containers/cdh.sock | grep -q LISTEN; do sleep 0.1; done'
+EOF
 
 mkdir -p /etc/systemd/system/trusted-network-gateway.service.d
 cat > /etc/systemd/system/trusted-network-gateway.service.d/10-confidential-agent-wait-aa.conf <<'EOF'

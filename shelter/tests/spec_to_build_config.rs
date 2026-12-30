@@ -1,7 +1,7 @@
 use confidential_agent_core::peerings::{PeeringEntry, PeeringRole, PeeringsFile};
 use confidential_agent_core::spec::AgentSpec;
 use confidential_agent_shelter::{
-    render_build_config, shelter_build_id, GuestAssets, ShelterRenderOptions,
+    render_build_config, render_runtime_config, shelter_build_id, GuestAssets, ShelterRenderOptions,
 };
 use serde_yaml::{Mapping, Value};
 use std::path::{Path, PathBuf};
@@ -83,9 +83,14 @@ fn mapping_contains(mapping: &Mapping, key: &str) -> bool {
     mapping.contains_key(&Value::String(key.to_string()))
 }
 
-fn render_yaml(spec: &AgentSpec, options: ShelterRenderOptions) -> Value {
-    let config = render_build_config(spec, &assets(), &options).unwrap();
-    serde_yaml::from_str(&config).unwrap()
+fn render_yaml(spec: &AgentSpec) -> Value {
+    let config = render_build_config(spec, &assets()).unwrap();
+    let mut document: Value = serde_yaml::from_str(&config).unwrap();
+    document
+        .as_mapping_mut()
+        .unwrap()
+        .remove("artifact")
+        .unwrap()
 }
 
 fn sequence_contains_str(sequence: &[Value], expected: &str) -> bool {
@@ -94,38 +99,16 @@ fn sequence_contains_str(sequence: &[Value], expected: &str) -> bool {
         .any(|value| value.as_str() == Some(expected))
 }
 
-fn sequence_contains_mapping_str(sequence: &[Value], key: &str, expected: &str) -> bool {
-    sequence.iter().any(|value| {
-        let Some(mapping) = value.as_mapping() else {
-            return false;
-        };
-        mapping_get(mapping, key).as_str() == Some(expected)
-    })
-}
-
 #[test]
 fn spec_to_build_config_produces_valid_yaml() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let config = render_build_config(
-        &spec,
-        &assets(),
-        &ShelterRenderOptions {
-            build_id: Some("test-build-1".to_string()),
-            images_dir: Some(PathBuf::from("/images")),
-            cache_dir: Some(PathBuf::from("/cache")),
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let config = render_build_config(&spec, &assets()).unwrap();
 
     let parsed: serde_yaml::Value = serde_yaml::from_str(&config).unwrap();
     assert!(parsed.as_mapping().is_some());
     assert!(config.contains("packages"));
     assert!(config.contains("confidential-agentd"));
-    assert_eq!(
-        parsed["cleanup"]["trim_udev_helpers"].as_bool(),
-        Some(false)
-    );
+    assert!(parsed["artifact"]["packages"]["runtime"].is_sequence());
 }
 
 #[test]
@@ -144,15 +127,18 @@ fn spec_to_build_config_renders_release_and_debug_variant_matrix() {
             &format!("image_variant: {variant_name}"),
         );
         let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-        let parsed = render_yaml(&spec, ShelterRenderOptions::default());
+        let parsed = render_yaml(&spec);
         let root = parsed.as_mapping().unwrap();
 
         assert!(!mapping_contains(root, "from"));
         assert!(!mapping_contains(root, "resize"));
         assert!(!mapping_contains(root, "variants"));
 
-        let output = mapping_get(root, "output").as_mapping().unwrap();
-        assert_eq!(mapping_get(output, "disk_size").as_str(), Some("30G"));
+        let output = mapping_get(root, "image").as_mapping().unwrap();
+        assert_eq!(
+            mapping_get(output, "disk_size").as_str(),
+            Some("30000000000")
+        );
 
         let security = mapping_get(root, "security").as_mapping().unwrap();
         let harden = mapping_get(security, "harden").as_mapping().unwrap();
@@ -162,20 +148,16 @@ fn spec_to_build_config_renders_release_and_debug_variant_matrix() {
             None => assert!(!mapping_contains(harden, "ssh_key")),
         }
         let security_disk = mapping_get(security, "disk").as_mapping().unwrap();
-        assert_eq!(
-            mapping_get(security_disk, "engine").as_str(),
-            Some("cryptpilot")
-        );
-        let cryptpilot = mapping_get(security_disk, "cryptpilot")
-            .as_mapping()
-            .unwrap();
+        let cryptpilot = security_disk;
         assert_eq!(
             mapping_get(cryptpilot, "fde_config_file").as_str(),
             Some("/build/fde.toml")
         );
         assert!(!mapping_contains(security, "disk-crypt"));
 
-        let packages = mapping_get(root, "packages").as_sequence().unwrap();
+        let packages = mapping_get(root, "packages")["runtime"]
+            .as_sequence()
+            .unwrap();
         assert!(sequence_contains_str(packages, "nodejs"));
         assert!(sequence_contains_str(packages, "libtdx-verify"));
         assert_eq!(
@@ -183,33 +165,39 @@ fn spec_to_build_config_renders_release_and_debug_variant_matrix() {
             includes_debug_runtime
         );
 
-        let services = mapping_get(root, "services").as_sequence().unwrap();
-        assert!(sequence_contains_mapping_str(
+        let services = mapping_get(root, "services")["enable"]
+            .as_sequence()
+            .unwrap();
+        assert!(sequence_contains_str(
             services,
-            "name",
             "confidential-agentd.service"
         ));
         assert_eq!(
-            sequence_contains_mapping_str(services, "name", "sshd.service"),
+            sequence_contains_str(services, "sshd.service"),
             includes_debug_runtime
         );
     }
 }
 
 #[test]
-fn spec_to_build_config_mkosi_path_omits_from_and_variants_but_keeps_payload() {
+fn spec_to_build_config_shelter_path_omits_from_and_variants_but_keeps_payload() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let parsed = render_yaml(&spec, ShelterRenderOptions::default());
+    let parsed = render_yaml(&spec);
     let root = parsed.as_mapping().unwrap();
 
     assert!(!mapping_contains(root, "from"));
     assert!(!mapping_contains(root, "variants"));
     assert!(!mapping_contains(root, "resize"));
 
-    let output = mapping_get(root, "output").as_mapping().unwrap();
-    assert_eq!(mapping_get(output, "disk_size").as_str(), Some("30G"));
+    let output = mapping_get(root, "image").as_mapping().unwrap();
+    assert_eq!(
+        mapping_get(output, "disk_size").as_str(),
+        Some("30000000000")
+    );
 
-    let packages = mapping_get(root, "packages").as_sequence().unwrap();
+    let packages = mapping_get(root, "packages")["runtime"]
+        .as_sequence()
+        .unwrap();
     assert!(sequence_contains_str(packages, "nodejs"));
     assert!(sequence_contains_str(packages, "libtdx-verify"));
 
@@ -227,10 +215,11 @@ fn spec_to_build_config_mkosi_path_omits_from_and_variants_but_keeps_payload() {
                 == Some("/etc/systemd/system/confidential-agentd.service")
     }));
 
-    let services = mapping_get(root, "services").as_sequence().unwrap();
-    assert!(sequence_contains_mapping_str(
+    let services = mapping_get(root, "services")["enable"]
+        .as_sequence()
+        .unwrap();
+    assert!(sequence_contains_str(
         services,
-        "name",
         "confidential-agentd.service"
     ));
 }
@@ -242,18 +231,11 @@ fn spec_to_build_config_renders_cleanup_passthrough() {
         "  cleanup:\n    remove_static_libs: false\n  packages:\n",
     );
     let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-    let parsed = render_yaml(&spec, ShelterRenderOptions::default());
+    let parsed = render_yaml(&spec);
     let root = parsed.as_mapping().unwrap();
 
     let cleanup = mapping_get(root, "cleanup").as_mapping().unwrap();
-    assert_eq!(
-        mapping_get(cleanup, "remove_static_libs").as_bool(),
-        Some(false)
-    );
-    assert_eq!(
-        mapping_get(cleanup, "trim_udev_helpers").as_bool(),
-        Some(false)
-    );
+    assert_eq!(mapping_get(cleanup, "keep")[0], "static_libs");
 }
 
 #[test]
@@ -282,7 +264,7 @@ fn spec_to_build_config_renders_container_passthrough() {
 "#,
     );
     let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-    let parsed = render_yaml(&spec, ShelterRenderOptions::default());
+    let parsed = render_yaml(&spec);
     let root = parsed.as_mapping().unwrap();
     let container = mapping_get(root, "container").as_mapping().unwrap();
 
@@ -301,7 +283,7 @@ fn spec_to_build_config_renders_container_passthrough() {
     );
     assert_eq!(mapping_get(container, "pull").as_str(), Some("missing"));
     assert_eq!(
-        mapping_get(container, "working_dir").as_str(),
+        mapping_get(container, "working_directory").as_str(),
         Some("/opt/data")
     );
     assert_eq!(mapping_get(container, "network").as_bool(), Some(true));
@@ -329,7 +311,7 @@ fn spec_to_build_config_renders_container_passthrough() {
     assert!(sequence_contains_str(command, "gateway"));
     assert!(sequence_contains_str(command, "run"));
 
-    let env = mapping_get(container, "env").as_mapping().unwrap();
+    let env = mapping_get(container, "environment").as_mapping().unwrap();
     assert_eq!(
         mapping_get(env, "API_SERVER_ENABLED").as_str(),
         Some("true")
@@ -341,134 +323,22 @@ fn spec_to_build_config_renders_container_passthrough() {
 }
 
 #[test]
-fn spec_to_build_config_rekor_explicit_artifact_id_takes_precedence() {
+fn runtime_selects_terraform_and_carries_peer_rules() {
     let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let parsed = render_yaml(
+    let config = render_runtime_config(
         &spec,
-        ShelterRenderOptions {
-            build_id: Some("option-build-id".to_string()),
-            ..ShelterRenderOptions::default()
-        },
-    );
-    let root = parsed.as_mapping().unwrap();
-    let rekor = mapping_get(root, "rekor").as_mapping().unwrap();
-
-    assert_eq!(
-        mapping_get(rekor, "artifact_id").as_str(),
-        Some("openclaw-agent")
-    );
-    assert_eq!(mapping_get(rekor, "artifact_type").as_str(), Some("uki"));
-    assert_eq!(
-        mapping_get(rekor, "slsa_generator").as_str(),
-        Some("/project/slsa-generator")
-    );
-    assert_eq!(mapping_get(rekor, "required").as_bool(), Some(false));
-    assert_eq!(
-        mapping_get(rekor, "rv_name").as_str(),
-        Some("measurement.uki.SHA-384")
-    );
-}
-
-#[test]
-fn spec_to_build_config_rekor_uses_build_id_fallback() {
-    let yaml = SPEC.replace("    artifact_id: openclaw-agent\n", "");
-    let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-    let parsed = render_yaml(
-        &spec,
-        ShelterRenderOptions {
-            build_id: Some("option-build-id".to_string()),
-            ..ShelterRenderOptions::default()
-        },
-    );
-    let root = parsed.as_mapping().unwrap();
-    let rekor = mapping_get(root, "rekor").as_mapping().unwrap();
-
-    assert_eq!(
-        mapping_get(rekor, "artifact_id").as_str(),
-        Some("option-build-id")
-    );
-}
-
-#[test]
-fn spec_to_build_config_rekor_uses_shelter_build_id_fallback() {
-    let yaml = SPEC.replace("    artifact_id: openclaw-agent\n", "");
-    let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-    let parsed = render_yaml(&spec, ShelterRenderOptions::default());
-    let root = parsed.as_mapping().unwrap();
-    let rekor = mapping_get(root, "rekor").as_mapping().unwrap();
-
-    assert_eq!(
-        mapping_get(rekor, "artifact_id").as_str(),
-        Some(shelter_build_id(&spec).as_str())
-    );
-}
-
-#[test]
-fn spec_to_build_config_rekor_optional_fields_and_defaults_are_structured() {
-    let yaml = SPEC.replace(
-        "    artifact_id: openclaw-agent\n    artifact_type: uki\n    slsa_generator: ./slsa-generator\n",
-        "    cosign_key: ./keys/cosign.key\n    rv_name: measurement.uki.SHA-384\n    required: true\n",
-    );
-    let spec = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap();
-    let parsed = render_yaml(
-        &spec,
-        ShelterRenderOptions {
-            build_id: Some("required-rekor-build".to_string()),
-            ..ShelterRenderOptions::default()
-        },
-    );
-    let root = parsed.as_mapping().unwrap();
-    let rekor = mapping_get(root, "rekor").as_mapping().unwrap();
-
-    assert_eq!(
-        mapping_get(rekor, "artifact_id").as_str(),
-        Some("required-rekor-build")
-    );
-    assert_eq!(mapping_get(rekor, "artifact_type").as_str(), Some("uki"));
-    assert_eq!(
-        mapping_get(rekor, "slsa_generator").as_str(),
-        Some("/project/tools/slsa/slsa-generator")
-    );
-    assert_eq!(
-        mapping_get(rekor, "cosign_key").as_str(),
-        Some("/project/keys/cosign.key")
-    );
-    assert_eq!(
-        mapping_get(rekor, "rv_name").as_str(),
-        Some("measurement.uki.SHA-384")
-    );
-    assert_eq!(mapping_get(rekor, "required").as_bool(), Some(true));
-}
-
-#[test]
-fn spec_to_build_config_with_deploy_includes_terraform() {
-    let spec = AgentSpec::from_yaml(SPEC, Path::new("/project")).unwrap();
-    let config = render_build_config(
-        &spec,
-        &assets(),
         &ShelterRenderOptions {
-            build_id: Some("test-build-2".to_string()),
-            include_deploy: true,
             peerings: operator_peerings(),
-            terraform_dir: Some(PathBuf::from("/terraform")),
             ..Default::default()
         },
     )
     .unwrap();
-
     let parsed: Value = serde_yaml::from_str(&config).unwrap();
-    let root = parsed.as_mapping().unwrap();
-    assert!(!root.contains_key(Value::String("deploy".to_string())));
-    let deploy = parsed["runtime"]["targets"]["deploy"]["provider_options"]
-        .as_mapping()
-        .unwrap();
-
-    assert_eq!(mapping_get(deploy, "backend").as_str(), Some("terraform"));
-    assert_eq!(mapping_get(deploy, "cloud").as_str(), Some("alicloud"));
-    assert_eq!(
-        mapping_get(deploy, "terraform_dir").as_str(),
-        Some("/terraform")
-    );
+    let target = &parsed["targets"]["deploy"];
+    assert_eq!(target["provider"], "terraform-alicloud");
+    assert_eq!(target["tee"], "tdx");
+    let deploy = target["provider_options"].as_mapping().unwrap();
+    assert!(!mapping_contains(deploy, "terraform_dir"));
     assert_eq!(mapping_get(deploy, "region").as_str(), Some("cn-beijing"));
     assert_eq!(
         mapping_get(deploy, "zone_id").as_str(),
@@ -478,7 +348,6 @@ fn spec_to_build_config_with_deploy_includes_terraform() {
         mapping_get(deploy, "instance_type").as_str(),
         Some("ecs.g8i.xlarge")
     );
-    assert_eq!(mapping_get(deploy, "cc_mode").as_str(), Some("tdx"));
     assert_eq!(mapping_get(deploy, "disk_size").as_i64(), Some(200));
     assert!(!mapping_contains(deploy, "cc"));
     assert!(!mapping_contains(deploy, "tdx"));
@@ -490,12 +359,12 @@ fn spec_to_build_config_with_deploy_includes_terraform() {
     assert!(rules.iter().any(|rule| {
         let rule = rule.as_mapping().unwrap();
         mapping_get(rule, "cidr").as_str() == Some("203.0.113.0/24")
-            && mapping_get(rule, "port_range").as_str() == Some("8006/8006")
+            && mapping_get(rule, "port").as_str() == Some("8006/8006")
     }));
     assert!(rules.iter().any(|rule| {
         let rule = rule.as_mapping().unwrap();
         mapping_get(rule, "cidr").as_str() == Some("203.0.113.0/24")
-            && mapping_get(rule, "port_range").as_str() == Some("18789/18789")
+            && mapping_get(rule, "port").as_str() == Some("18789/18789")
     }));
 }
 

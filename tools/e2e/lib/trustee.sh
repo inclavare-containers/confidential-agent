@@ -604,22 +604,15 @@ provision_trustee_server() {
   record_file_as_block "Trustee instance:" "$describe_instance_out" json
 
   trustee_wait_for_ssh_host_key 600
-  local deadline=$((SECONDS + 900))
-  local trustee_packages_ready=0
-  while (( SECONDS < deadline )); do
-    if trustee_ssh 'test -f /var/lib/trustee/bootstrap-alinux3.complete && for unit in trustee.service rvps.service as.service as-restful.service kbs.service trustee-gateway.service; do systemctl is-active --quiet "$unit" || exit 1; done' >/dev/null 2>&1; then
-      trustee_packages_ready=1
-      break
-    fi
-    sleep 8
-  done
-  if [[ "$trustee_packages_ready" != "1" ]]; then
-    echo "timed out waiting for Trustee package installation and services" >&2
-    trustee_ssh 'systemctl --no-pager --full status trustee.service rvps.service as.service as-restful.service kbs.service trustee-gateway.service; journalctl --no-pager -n 200 -u trustee.service -u rvps.service -u as.service -u as-restful.service -u kbs.service -u trustee-gateway.service; ss -lntp; systemctl show as.service kbs.service -p NRestarts' >&2 || true
-    return 1
-  fi
-  trustee_ssh 'rpm -q trustee jq; for unit in trustee.service rvps.service as.service as-restful.service kbs.service trustee-gateway.service; do printf "%s " "$unit"; systemctl is-active "$unit"; done' \
-    >"$WORK_DIR/trustee-package-status.txt"
+  # UserData installs Trustee and marks completion once the services are stable.
+  trustee_ssh /bin/bash -se >"$WORK_DIR/trustee-package-status.txt" <<'REMOTE'
+timeout 3600 bash -c 'until test -f /var/lib/trustee/bootstrap-alinux3.complete; do sleep 8; done'
+rpm -q trustee jq
+for unit in trustee.service rvps.service as.service as-restful.service kbs.service trustee-gateway.service; do
+  printf "%s " "$unit"
+  systemctl is-active "$unit"
+done
+REMOTE
   record_file_as_block "Trustee package and service:" "$WORK_DIR/trustee-package-status.txt" text
 
   trustee_generate_credentials
@@ -1007,7 +1000,7 @@ capture_service_console() {
   local label="$3"
   [[ -n "$result_path" && -s "$result_path" ]] || return 0
   local instance_id
-  instance_id="$(jq -r '.deploy.instance_id // .deploy.outputs.instance_id // empty' "$result_path")"
+  instance_id="$(jq -r '.deploy.outputs.instance_id.value // empty' "$result_path")"
   [[ -n "$instance_id" ]] || return 0
   local json_out="$WORK_DIR/$service-console-$label.json"
   local text_out="$WORK_DIR/$service-console-$label.txt"

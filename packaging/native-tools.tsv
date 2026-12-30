@@ -1,5 +1,8 @@
 # name version sha256 url
-cosign 3.0.6 c956e5dfcac53d52bcf058360d579472f0c1d2d9b69f55209e256fe7783f4c74 https://github.com/sigstore/cosign/releases/download/v3.0.6/cosign-linux-amd64
-aliyun 3.0.232 f6dca50b17e745881c5bb5d2e02ea7382bf1cf2a6d3ec76488b071a04a06c0e4 https://aliyuncli.alicdn.com/aliyun-cli-linux-3.0.232-amd64.tgz
-ossutil64 1.7.18 c0d1c40cb406ae2295a4d1e6a8a0aef8b4319d609c6b8acd742348c88734b697 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64
-oras 1.3.0 6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64 https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz
+cosign 3.1.7 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
+aliyun 3.7.5 6204421ab16df68992191d0bfa979d9f454daaf0379ce114a8974f67bfabc8ee https://github.com/aliyun/aliyun-cli/releases/download/v3.7.5/aliyun-cli-linux-3.7.5-amd64.tgz
+oras 1.5.0 a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6 https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz
+rekor-cli 1.6.6 7a409a023435e57a8e6e1817f237e14f2beb856d3eb25338d251481f5eaaafc2 https://github.com/sigstore/rekor/releases/download/v1.6.6/rekor-cli-linux-amd64
+tng 2.13.0 72b0b0647d6f74536c7b5064ecc3dd26a82a2a49357f33a0a04a8c7fe5bcee49 https://github.com/inclavare-containers/TNG/releases/download/v2.13.0/tng-2.13.0.x86_64-unknown-linux-gnu.tar.gz
+ossutil64 1.7.19 dcc512e4a893e16bbee63bc769339d8e56b21744fd83c8212a9d8baf28767343 https://gosspublic.alicdn.com/ossutil/1.7.19/ossutil-v1.7.19-linux-amd64.zip
+attestation-challenge-client 1.11.4 9a2aa4cb4fc7b37a231d02bd1318a82b805b2302cafd1ed6f3fc2ef886dcfcf7 https://github.com/openanolis/trustee/releases/download/v1.11.4/attestation-challenge-client-1.11.4-1.al8.x86_64.rpm

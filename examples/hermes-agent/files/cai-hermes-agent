@@ -25,7 +25,7 @@ prepare_hermes_home() {
     done
     chown -R "$HERMES_USER:$HERMES_USER" "$DATA"
     chmod 0600 "$DATA/.env" "$DATA/config.yaml"
-    printf 'mkosi\n' >"$DATA/.install_method"
+    printf 'shelter\n' >"$DATA/.install_method"
     chown "$HERMES_USER:$HERMES_USER" "$DATA/.install_method"
     chmod 0644 "$DATA/.install_method"
 }

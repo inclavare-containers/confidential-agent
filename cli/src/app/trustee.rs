@@ -1607,6 +1607,7 @@ fn deny_all_resource_policy(state: &TrusteeState, transaction: &PolicyTransactio
     )
 }
 
+#[cfg(test)]
 fn render_resource_policy(state: &TrusteeState) -> Result<String> {
     // Marker-free rendering is useful for policy evaluation and recovery
     // tests. Every production policy mutation uses the transaction variant.
@@ -2894,8 +2895,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires an explicitly configured disposable Trustee 1.8.7 instance"]
-    fn live_trustee_1_8_7_management_round_trip() {
+    #[ignore = "requires an explicitly configured disposable Trustee instance"]
+    fn live_trustee_management_round_trip() {
         let state_dir = PathBuf::from(
             std::env::var_os("CA_TEST_TRUSTEE_STATE_DIR")
                 .expect("CA_TEST_TRUSTEE_STATE_DIR must name disposable configured state"),

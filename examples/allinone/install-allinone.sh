@@ -38,7 +38,8 @@ test -s /opt/data/allinone/home/.agents/skills/tdx-remote-attestation/SKILL.md
 "$cli" claude-code
 install -d -m 0755 /opt/data/allinone
 install -d -m 0700 /opt/data/allinone/home
-HERMES_HOME=/opt/data/allinone/hermes HERMES_COMPACT_RUNTIME=1 HERMES_PREBUILT_RELEASE=1 \
+# The all-in-one service and its CLI share the root-owned Hermes control directory.
+HERMES_USER=root HERMES_HOME=/opt/data/allinone/hermes HERMES_COMPACT_RUNTIME=1 HERMES_PREBUILT_RELEASE=1 \
     /usr/local/libexec/confidential-agent/hermes/install-hermes-agent-runtime.sh
 npm config set registry "$NPM_REGISTRY"
 npm install -g --no-audit --no-fund \
@@ -85,8 +86,7 @@ disable sshd.service
 disable sshd.socket
 enable cai-ssh.path
 PRESET
-# mkosi applies preset-all after post-install scripts and would otherwise
-# re-enable the distribution SSH server before instance credentials arrive.
+# Keep sshd disabled until the instance receives its own credentials.
 for unit in cai-codex-app-server.service cai-hermes-agent.service sshd.service sshd.socket; do
     if [[ -f /etc/systemd/system/$unit || -f /usr/lib/systemd/system/$unit ]]; then
         systemctl disable "$unit"

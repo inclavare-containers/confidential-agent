@@ -89,6 +89,17 @@ impl Default for EncryptionMode {
     }
 }
 
+/// Additional drivers and programs installed in the guest for early boot.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildInitrdSpec {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prepare: Vec<String>,
+    pub binaries: Vec<PathBuf>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildSpec {
@@ -98,6 +109,8 @@ pub struct BuildSpec {
     pub runtime_contract: Option<PathBuf>,
     #[serde(default)]
     pub kernel_cmdline_append: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initrd: Option<BuildInitrdSpec>,
     #[serde(default)]
     pub resize: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -621,6 +634,7 @@ impl AgentSpec {
                 || self.build.qcow2_compression.is_some()
                 || self.build.runtime_contract.is_some()
                 || self.build.kernel_cmdline_append.is_some()
+                || self.build.initrd.is_some()
                 || self.build.cleanup != BuildCleanupSpec::default()
                 || self.build.variants.debug.is_some()
             {
@@ -893,7 +907,7 @@ fn validate_build_packages(build: &BuildSpec) -> Result<()> {
         }
         if let Some(replacement) = alinux_package_substitution(package) {
             bail!(
-                "build.packages[{index}]='{package}' uses a Debian/Ubuntu package name; default mkosi builds use Alinux/RHEL dnf packages, so use {replacement} instead"
+                "build.packages[{index}]='{package}' uses a Debian/Ubuntu package name; default Shelter builds use Alinux/RHEL dnf packages, so use {replacement} instead"
             );
         }
     }
@@ -1065,7 +1079,7 @@ fn validate_https_url(field: &str, value: &str) -> Result<()> {
 
 // Match Shelter's V1 image sizing: short K/M/G/T units are decimal; complete
 // IEC units are binary. Round upward only when converting bytes to cloud GiB.
-fn configured_image_disk_gb(input: &str) -> Result<u32> {
+pub fn image_disk_bytes(input: &str) -> Result<u128> {
     let value = input.trim();
     let split = value
         .find(|character: char| !(character.is_ascii_digit() || character == '.'))
@@ -1106,6 +1120,11 @@ fn configured_image_disk_gb(input: &str) -> Result<u32> {
         .context("build.resize is too large")?
         / denominator;
     anyhow::ensure!(bytes > 0, "build.resize must be greater than zero");
+    Ok(bytes)
+}
+
+fn configured_image_disk_gb(input: &str) -> Result<u32> {
+    let bytes = image_disk_bytes(input)?;
     let gib = 1_024_u128.pow(3);
     let size = bytes
         .checked_add(gib - 1)
@@ -1174,7 +1193,7 @@ fn default_a2a_interface_path() -> String {
 }
 
 fn default_slsa_generator() -> PathBuf {
-    PathBuf::from("tools/slsa/slsa-generator")
+    PathBuf::from("/usr/libexec/cagent/slsa/slsa-generator")
 }
 
 fn default_true() -> bool {
@@ -1632,7 +1651,7 @@ resources:
     }
 
     #[test]
-    fn rejects_debian_package_names_for_default_mkosi_builds() {
+    fn rejects_debian_package_names_for_default_shelter_builds() {
         let yaml = SPEC.replace("    - nodejs", "    - build-essential");
         let err = AgentSpec::from_yaml(&yaml, Path::new("/project")).unwrap_err();
 

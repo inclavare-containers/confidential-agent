@@ -122,7 +122,7 @@ def prepare(case, service, replicas, kind, transport, mode, reuse, variant):
                 "zone_id": os.environ.get("E2E_GPU_ZONE_ID", "cn-beijing-l"), "instance_type": "ecs.gn8v-tee.4xlarge",
                 "disk_gb": 512, "image": image, "image_variant": variant, "replicas": replicas},
                 "attestation": {"tee": "tdx", "mode": mode, "reference_values": "rekor",
-                                "rekor": {"slsa_generator": "/usr/libexec/shelter/slsa/slsa-generator"}},
+                                "rekor": {"slsa_generator": "/usr/libexec/cagent/slsa/slsa-generator"}},
                 "resources": {
                     "model_decryption_key": {"source": str(project / "model-decryption-key"), "target": "/run/cai/secrets/model-decryption-key", "mode": "0600", "required": True},
                     "cai_model_env": {"source": str(project / "cai-model.env"), "target": "/etc/cai/model.env", "mode": "0600", "required": True}}}
@@ -172,7 +172,7 @@ def validate_debug_gpu(case, service, instance_id=None):
     for label, command, expected in [
         ("gpu-confidential-status", "nvidia-smi conf-compute -f", rb"CC\s+status\s*:\s*ON"),
         ("gpu-devtools-status", "nvidia-smi conf-compute -d", rb"DevTools\s+Mode\s*:\s*OFF"),
-        ("gpu-vllm-version", "/root/.venv/bin/vllm --version", rb"0\.28\.0"),
+        ("gpu-vllm-version", "/root/.venv/bin/vllm --version", rb"0\.36\.0"),
     ]:
         evidence = label + "-" + service + ("-" + instance_id if instance_id else "")
         selector = ssh_instance_id(case, service, instance_id) if instance_id else None
@@ -484,6 +484,7 @@ def main():
         case.operator()
         if mode == "trustee":
             case.trustee()
+            case.trustee_action("install-nvat")
         if (not reuse and kind == "alb") or os.environ.get("E2E_ONECLICK") == "1":
             service, spec = oneclick(case, replicas, variant, reuse, kind, transport, mode)
         else:

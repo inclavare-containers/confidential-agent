@@ -81,6 +81,21 @@ needs_local_image_build() {
   esac
 }
 
+# Trustee uses NVIDIA's local verifier for GPU evidence. Install the two
+# runtime RPMs without registering the vendor's package repository.
+install_nvat() (
+  set -euo pipefail
+  local pm="$1" work
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  curl -fsSL --retry 2 -o nvat.rpm \
+    https://developer.download.nvidia.com/compute/nvat/2.1.0/local_installers/nvat-local-repo-rhel8-2.1.0-1.0-1.x86_64.rpm
+  echo '88b6098472fdbeda6688ec7d52c69c9c6749b06dcfb5ee51f3fef3aad9e5802f  nvat.rpm' | sha256sum -c -
+  rpm2cpio nvat.rpm | cpio -id --quiet
+  "$pm" install -y ./var/nvat-local-repo-rhel8-2.1.0/{libnvat-[0-9]*,nvattest-*}.rpm
+)
+
 install_os_dependencies() {
   if [[ "${CA_DEPLOY_ONLY:-0}" == 1 ]]; then return; fi
   if [[ "${CA_SKIP_DEPS:-0}" == "1" ]]; then
@@ -106,8 +121,10 @@ install_os_dependencies() {
     util-linux
     xz
   )
-  if needs_local_image_build; then
-    common_packages+=(libguestfs-tools-c)
+  if { needs_local_image_build || [[ "${CA_VERIFY_DISK:-0}" == 1 && -z "${CA_IMAGE_ID:-}" ]]; } &&
+      [[ "${CA_BUILD_BACKEND:-docker}" == docker ]] && ! command -v docker >/dev/null; then
+    "$pm" install -y docker
+    systemctl enable --now docker
   fi
   if needs_cargo_build; then
     common_packages+=(
@@ -118,10 +135,21 @@ install_os_dependencies() {
       pkgconf-pkg-config
     )
   fi
+  if [[ -n "$CA_HOST_CLIENT" ]]; then common_packages+=(libatomic); fi
   if [[ "$CA_HOST_CLIENT" == codex ]]; then
     common_packages+=(procps-ng)
   fi
+  local nvat=0
+  if [[ "${CA_ONE_CLICK_TARGET:-openclaw}" == *vllm* &&
+        "${TRUSTEE_NVIDIA_VERIFIER_MODE:-rim}" =~ ^(rim|local)$ &&
+        ! -x "${TRUSTEE_NVIDIA_LOCAL_VERIFIER_PATH:-/usr/bin/nvattest}" ]]; then
+    common_packages+=(rpm cpio)
+    nvat=1
+  fi
   install_packages_best_effort "$pm" "${common_packages[@]}"
+  if (( nvat )); then
+    install_nvat "$pm"
+  fi
 
   if [[ -n "$CA_HOST_CLIENT" ]]; then
     if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
@@ -203,8 +231,8 @@ ensure_host_node22() {
   if host_node22_usable; then
     return
   fi
-  is_root || die "installing Node.js ${CA_NODE_VERSION:-24.21.0} requires root"
-  command -v npm >/dev/null 2>&1 || die "npm is required to install Node.js ${CA_NODE_VERSION:-24.21.0}; rerun without --skip-deps or install npm manually"
+  is_root || die "installing Node.js ${CA_NODE_VERSION:-26.15.1} requires root"
+  command -v npm >/dev/null 2>&1 || die "npm is required to install Node.js ${CA_NODE_VERSION:-26.15.1}; rerun without --skip-deps or install npm manually"
   npm config set registry "${CA_NPM_REGISTRY:-https://registry.npmmirror.com/}"
   require_cmd tar
   require_cmd xz
@@ -220,10 +248,10 @@ ensure_host_node22() {
     ln -sf "$n_bin" /usr/local/bin/n
     hash -r
   fi
-  install_node_with_retry "${CA_NODE_VERSION:-24.21.0}" "$n_bin"
+  install_node_with_retry "${CA_NODE_VERSION:-26.15.1}" "$n_bin"
   export PATH=/usr/local/bin:/usr/local/sbin:$PATH
   hash -r
-  host_node22_usable || die "Node.js ${CA_NODE_VERSION:-24.21.0} is not usable after installation"
+  host_node22_usable || die "Node.js ${CA_NODE_VERSION:-26.15.1} is not usable after installation"
 }
 
 npm_global_package_version() {

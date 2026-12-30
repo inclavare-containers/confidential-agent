@@ -415,7 +415,7 @@ pub(super) fn prepared_from_state(
 
 pub(super) fn shelter_build_result_path(work_dir: &Path, build_id: &str) -> PathBuf {
     work_dir
-        .join("images")
+        .join("publications")
         .join(build_id)
         .join("build-result.json")
 }
@@ -478,7 +478,7 @@ fn rvps_sample_values(value: &serde_json::Value) -> Result<serde_json::Value> {
         .as_object()
         .context("Shelter reference values must be an object")?
         .clone();
-    object.remove("shelter.reference-values.v1");
+    object.remove("shelter.reference-values");
     let samples: BTreeMap<String, Vec<String>> =
         serde_json::from_value(serde_json::Value::Object(object))
             .context("Shelter external reference values must contain string arrays")?;
@@ -521,58 +521,6 @@ pub(super) fn absolute_path_for_state(path: &Path) -> PathBuf {
     }
 }
 
-/// Check the compiled plan, since older Shelter accepts unknown initrd keys.
-#[cfg(any(feature = "full", test))]
-pub(super) fn verify_shelter_initrd_support(cli: &Cli, config: &Path) -> Result<()> {
-    let binary = effective_shelter_bin(cli);
-    let output = shelter_command(
-        cli,
-        &[
-            "builder".into(),
-            "plan".into(),
-            "-f".into(),
-            config.as_os_str().to_os_string(),
-        ],
-    )?
-    .stdin(Stdio::null())
-    .output()
-    .with_context(|| {
-        format!(
-            "failed to run Shelter capability check: {}",
-            binary.display()
-        )
-    })?;
-    anyhow::ensure!(output.status.success(),
-        "Shelter plan failed for '{}'; install the bundled Shelter with initrd.binaries and split Cryptpilot support: {}",
-        binary.display(), String::from_utf8_lossy(&output.stderr));
-    let plan: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .context("Shelter plan did not return a JSON build plan")?;
-    let config: serde_yaml::Value = serde_yaml::from_str(&fs::read_to_string(config)?)?;
-    verify_initrd_binaries_in_plan(&config, &plan)
-}
-
-#[cfg(any(feature = "full", test))]
-pub(super) fn verify_initrd_binaries_in_plan(
-    config: &serde_yaml::Value,
-    plan: &serde_json::Value,
-) -> Result<()> {
-    let required = config["initrd"]["binaries"]
-        .as_sequence()
-        .context("rendered Shelter config lacks initrd.binaries")?;
-    let planned = plan
-        .pointer("/plan/early_boot/binaries")
-        .and_then(|v| v.as_array())
-        .context(
-            "Shelter lacks initrd.binaries support; install the bundled Shelter before building",
-        )?;
-    for path in required {
-        let path = path.as_str().context("invalid initrd binary path")?;
-        anyhow::ensure!(planned.iter().any(|v| v.as_str() == Some(path)),
-            "Shelter plan omitted required initrd binary {path}; install the bundled Shelter before building");
-    }
-    Ok(())
-}
-
 pub(super) fn run_shelter(cli: &Cli, args: &mut [OsString]) -> Result<()> {
     let shelter_bin = effective_shelter_bin(cli);
     let mut command = shelter_command(cli, args)?;
@@ -596,23 +544,28 @@ pub(super) fn run_shelter(cli: &Cli, args: &mut [OsString]) -> Result<()> {
 pub(super) fn shelter_command(cli: &Cli, args: &[OsString]) -> Result<Command> {
     let mut command = Command::new(effective_shelter_bin(cli));
     command.args(args);
-    command.env("PATH", native_tools_path(&cli.tools_dir)?).env(
-        "COSIGN_PASSWORD",
-        std::env::var_os("COSIGN_PASSWORD").unwrap_or_default(),
-    );
+    command
+        .env("PATH", native_tools_path(&cli.tools_dir)?)
+        .env_remove("COSIGN_PASSWORD");
     // All callers use either a bare subcommand or the global --work-dir pair.
     // Inspect only the command, so an image tag cannot select credentials.
     let subcommand = match args {
-        [option, _, command, ..] if option == "--work-dir" => command.to_str(),
-        [command, ..] => command.to_str(),
-        [] => None,
+        [option, _, cloud, command, ..] if option == "--work-dir" && cloud == "cloud" => {
+            command.to_str()
+        }
+        [cloud, command, ..] if cloud == "cloud" => command.to_str(),
+        _ => None,
     };
     if matches!(
         subcommand,
-        Some("run" | "rm" | "network" | "inspect" | "ps")
+        Some("run" | "rm" | "network" | "start" | "stop")
     ) {
         if let Some(credentials) = cloud_credentials::load_if_configured()? {
             command.envs(credentials.environment());
+        }
+    } else {
+        for name in cloud_credentials::VARIABLES {
+            command.env_remove(name);
         }
     }
     Ok(command)
@@ -658,10 +611,9 @@ pub(super) fn bind_shelter_deployment(cli: &Cli, prepared: &mut PreparedConfig) 
         &[
             "--work-dir".into(),
             prepared.shelter_work_dir.as_os_str().to_os_string(),
+            "cloud".into(),
             "inspect".into(),
             expected_name.into(),
-            "--format".into(),
-            "json".into(),
         ],
     )?
     .output()
@@ -674,7 +626,7 @@ pub(super) fn bind_shelter_deployment(cli: &Cli, prepared: &mut PreparedConfig) 
     let status: serde_json::Value = serde_json::from_slice(&output.stdout)
         .context("failed to parse Shelter deployment status")?;
     anyhow::ensure!(
-        status["schema_version"] == "io.shelter.instance-status/v1"
+        status["schema"] == "io.shelter.instance-status"
             && status["name"].as_str() == Some(expected_name)
             && status["location"] == "remote",
         "Shelter status does not identify managed deployment '{expected_name}'"
@@ -891,7 +843,7 @@ mod tests {
         let path = shelter_build_result_path(Path::new("/work"), "build-123");
         assert_eq!(
             path,
-            PathBuf::from("/work/images/build-123/build-result.json")
+            PathBuf::from("/work/publications/build-123/build-result.json")
         );
     }
 
@@ -936,13 +888,13 @@ mod tests {
         let values = json!({
             "measurement.uki.SHA-256": ["a".repeat(64)],
             "measurement.uki.SHA-384": ["b".repeat(96)],
-            "shelter.reference-values.v1": {"measured_boot": {"tdx_rtmr2_sha384": "c".repeat(96)}}
+            "shelter.reference-values": {"measured_boot": {"tdx_rtmr2_sha384": "c".repeat(96)}}
         });
         let sample = rvps_sample_values(&values).unwrap();
         assert_eq!(sample.as_object().unwrap().len(), 2);
         assert_eq!(sample["measurement.uki.SHA-384"], json!(["b".repeat(96)]));
         assert!(rvps_sample_values(
-            &json!({"shelter.reference-values.v1": values["shelter.reference-values.v1"]})
+            &json!({"shelter.reference-values": values["shelter.reference-values"]})
         )
         .is_err());
         let mut bad = values.clone();
@@ -1003,6 +955,7 @@ mod tests {
         fs::write(&candidate, "#!/bin/sh").unwrap();
         let cli = crate::cli::Cli {
             command: crate::cli::Commands::Version,
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: PathBuf::from("/state"),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),
@@ -1015,6 +968,7 @@ mod tests {
     fn effective_shelter_bin_returns_cli_default_when_no_candidate() {
         let cli = crate::cli::Cli {
             command: crate::cli::Commands::Version,
+            build_backend: crate::cli::BuildBackend::Native,
             shelter_bin: PathBuf::from("shelter"),
             state_dir: PathBuf::from("/state"),
             tools_dir: PathBuf::from("/usr/libexec/cagent/bin"),

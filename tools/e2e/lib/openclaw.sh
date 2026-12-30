@@ -34,7 +34,6 @@ assert_openclaw_example() {
   grep -Fq "target: /usr/local/libexec/confidential-agent/openclaw/install-openclaw-runtime.sh" "$spec"
   grep -Fq "source: ./files/cai-a2a-plugin" "$spec"
   grep -Fq -- "- ./install-openclaw.sh" "$spec"
-  grep -Fq "image_variant: debug" "$spec"
   grep -Fq "target: /root/.openclaw/openclaw.json" "$spec"
   grep -Fq "OPENCLAW_VERSION" "$install_script"
   grep -Fq "OPENCLAW_NODE_VERSION" "$install_script"
@@ -45,6 +44,7 @@ assert_openclaw_example() {
     "$ROOT_DIR/examples/openclaw/install-openclaw.sh" \
     OPENCLAW_VERSION OPENCLAW_NODE_VERSION NPM_REGISTRY CA_DISABLE_PEP
 
+  grep -Fq "image_variant: debug" "$spec"
   if [[ "${E2E_OPENCLAW_DISABLE_PEP:-0}" == "1" ]]; then
     ! grep -Fq "target: /usr/local/bin/cai-pep" "$spec"
     ! grep -Fq "patch-openclaw-cai-pep.js" "$spec"
