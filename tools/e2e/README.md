@@ -344,7 +344,7 @@ The suite records a fresh cloud run identity for each case, preventing concurren
 Trustee fixtures from sharing names or idempotency tokens. Standalone runs also
 add a random suffix by default; an explicit `E2E_RUN_ID` is preserved for recovery.
 Published fixtures are retained until consumers finish and then removed by the
-producer. Disposable Trustees are isolated per lane. `--trustee-outage-control`
+producer. Disposable Trustees are isolated per lane. GPU inference cases install the pinned NVIDIA NVAT runtime on their Trustee and configure the attestation service to use the Alibaba Cloud Linux CA bundle. `--trustee-outage-control`
 can invoke the owned Trustee lifecycle adapter with `stop` and `start` when it
 runs on a separate ECS instance.
 

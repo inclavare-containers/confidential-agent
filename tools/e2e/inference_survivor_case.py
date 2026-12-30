@@ -28,6 +28,7 @@ def main():
         release_selection(case.suite / "prepare-inference-images/inference-debug", case.region)
         case.operator()
         case.trustee()
+        case.trustee_action("install-nvat")
         spec = prepare(case, group, 2, "nlb", "ohttp", "trustee", True, "debug")
         case.command("validate-survivor-group", "spec", "validate", "--spec", spec)
         case.deploy(group, spec)

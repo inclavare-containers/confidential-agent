@@ -484,6 +484,7 @@ def main():
         case.operator()
         if mode == "trustee":
             case.trustee()
+            case.trustee_action("install-nvat")
         if (not reuse and kind == "alb") or os.environ.get("E2E_ONECLICK") == "1":
             service, spec = oneclick(case, replicas, variant, reuse, kind, transport, mode)
         else:
